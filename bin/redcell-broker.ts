@@ -40,13 +40,18 @@ if (fresh) {
   for (const [role, t] of Object.entries(tokens)) fs.writeFileSync(path.join(runDir, "tokens", role), t, { mode: 0o600 });
 } else {
   // Verify pinned code and config only if Pi role sessions are actively running.
-  // If no role processes exist (e.g. broker restarted after a crash or code change with roles
-  // already dead), skip the check — the roles will reload fresh code on the next launch.
   const anyRoleRunning = cfg.roles.some((r) => {
     const work = path.join(runDir, "work", r.role);
     return spawnSync("pgrep", ["-f", work], { encoding: "utf8" }).status === 0;
   });
   if (anyRoleRunning) verifyLaunchRecord(runDir, srcDir, cfg);
+  // Re-issue tokens if they were wiped (e.g. by a recover run) but token files still exist.
+  const tokenHashes = JSON.parse((broker as any).d.store.getMeta("token_hashes") ?? "{}");
+  if (Object.keys(tokenHashes).length === 0) {
+    console.error("[redcell] token_hashes empty — re-issuing tokens");
+    const tokens = broker.issueTokens();
+    for (const [role, t] of Object.entries(tokens)) fs.writeFileSync(path.join(runDir, "tokens", role), t, { mode: 0o600 });
+  }
   const n = broker.recover();
   if (n) console.error(`[redcell] recovered: ${n} dispatch(es) marked uncertain`);
 }
