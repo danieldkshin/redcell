@@ -1,4 +1,5 @@
-import { execFileSync, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
+import type { Destination } from "./proxy";
 
 export const DEFAULT_IMAGE = process.env.REDCELL_IMAGE ?? "alpine:3";
 
@@ -12,7 +13,7 @@ export const netName = (event: string) => `redcell-${event}-int`;
 export const containerName = (event: string, role: string) => `redcell-${event}-${role}`;
 
 /** One locked-down container per specialist role, on an internal network with no route out and no host mounts. */
-export function sandboxUp(event: string, roles: string[], image = DEFAULT_IMAGE): void {
+export function sandboxUp(event: string, roles: string[], image = DEFAULT_IMAGE, proxy = false): void {
   dk(["network", "create", "--internal", "--label", `redcell=${event}`, netName(event)], { ok: true });
   for (const role of roles) {
     dk(["rm", "-f", containerName(event, role)], { ok: true });
@@ -21,9 +22,22 @@ export function sandboxUp(event: string, roles: string[], image = DEFAULT_IMAGE)
       "--network", netName(event), "--read-only", "--tmpfs", "/tmp:rw,mode=1777,size=256m",
       "--tmpfs", "/work:rw,mode=1777,size=512m", "--workdir", "/work",
       "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--pids-limit", "256", "--memory", "1g", "--cpus", "1",
+      ...(proxy ? ["--env", "HTTPS_PROXY=http://proxy:3128", "--env", "HTTP_PROXY=http://proxy:3128", "--env", "ALL_PROXY=http://proxy:3128", "--env", "NO_PROXY="] : []),
       "--user", "65534:65534", image, "sleep", "infinity",
     ]);
   }
+}
+
+/** Trusted proxy is the sole dual-network container; specialists have no outbound route. */
+export function proxyUp(event: string, allowlist: Destination[], image = "redcell-proxy:local"): void {
+  if (!allowlist.length) throw new Error("proxy requires an explicit allowlist");
+  dk(["network", "create", "--internal", "--label", `redcell=${event}`, netName(event)], { ok: true });
+  dk(["rm", "-f", `redcell-${event}-proxy`], { ok: true });
+  dk(["run", "-d", "--name", `redcell-${event}-proxy`, "--label", `redcell=${event}`,
+    "--network", "bridge", "--read-only", "--tmpfs", "/tmp:rw,mode=1777,size=32m",
+    "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--pids-limit", "64", "--memory", "256m", "--cpus", "0.5",
+    "--env", `REDCELL_PROXY_ALLOWLIST=${JSON.stringify(allowlist)}`, image]);
+  dk(["network", "connect", "--alias", "proxy", netName(event), `redcell-${event}-proxy`]);
 }
 
 export function sandboxDown(event: string): { removed: string[] } {

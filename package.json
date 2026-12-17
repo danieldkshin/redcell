@@ -6,7 +6,11 @@
   "scripts": {
     "test": "bun test",
     "typecheck": "bunx tsc --noEmit -p .",
-    "gate": "bun test/gate/gate.ts"
+    "gate": "bun test/gate/gate.ts",
+    "gate:proxy": "bun test/gate/proxy-gate.ts",
+    "build:proxy": "docker build -f docker/Proxy.Dockerfile -t redcell-proxy:local .",
+    "build:sandbox": "docker build -f docker/Sandbox.Dockerfile -t redcell-sandbox:local .",
+    "build:proxy-test": "docker build -f docker/ProxyTest.Dockerfile -t redcell-proxy-test:local ."
   },
   "devDependencies": {
     "bun-types": "^1.4.5",

@@ -1,0 +1,10 @@
+.git
+.DS_Store
+node_modules
+.env
+.env.*
+*.sock
+*.db
+*.db-wal
+*.db-shm
+tokens

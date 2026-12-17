@@ -82,17 +82,25 @@ State machines: task `leased -> done | abandoned`, lapse/breaker `leased -> open
 
 `src/stitch.ts` + scribe-only `write_report` op (and `bin/redcell-report.ts <event>` to rebuild without a model). The scribe writes only the executive-summary prose (`## Overview`, `## Key findings`, `## Recommendations`, no word cap by Daniel's decision; no numbers in Overview; every Key findings bullet cites an existing `[challenge:<slug>]`, and an unverified challenge must say so). The broker then builds `44-ctf/<event>/report.md`: title, summary, a results table from the writeups' verified flags, the methodology and AI-orchestration chapter (`docs/orchestration-chapter.md`, DRAFT text for Daniel to review) plus a run record from SQLite, every challenge writeup (headings demoted), a limitations section (unverified challenges, uncertain actions, breaker trips, halts, kills) and the per-challenge appendices. Frontmatter carries `complete` (false until a summary exists) and `verified_challenges`. A reviewed `report.md` is never overwritten; earlier builds go to `_versions/`. Output is markdown only for now (Daniel: PDF and page limit later); no PDF tooling is installed.
 
+## Allowlisted egress (2026-12-17)
+
+- `src/proxy.ts` implements a CONNECT-only TCP tunnel. Exact hostname/port allowlist, bounded request header, connection/deadline/idle limits. DNS resolves once, all returned addresses must be public IPv4, then the proxy dials the checked IP (not the hostname). IPv6, private, loopback, link-local and reserved ranges are denied. No TLS interception: the proxy cannot restrict encrypted URL paths or individual actions.
+- `bin/redcell-proxy.ts` is the production container entry; it never accepts the private-address test override used by the controlled dummy fixture. `docker/Proxy.Dockerfile` copies only trusted proxy code into a pinned bun base. `docker/Sandbox.Dockerfile` adds curl and CA certificates to Alpine.
+- `sandboxUp(..., proxy=true)` sets proxy variables, but specialists remain internal-network-only. `proxyUp` is the only dual-network container (internal plus default bridge); no published ports, host mounts or Docker socket. The proxy is labelled with the event, so `redcell-kill` removes it too.
+- Operator entry: `bun bin/redcell-sandbox.ts up <event> --image redcell-sandbox:local --proxy-allowlist <runtime-json-file>`. The JSON is an array of `{host, port}`. Build images with `bun run build:proxy`, `bun run build:sandbox`, then `bun run build:proxy-test` for the local gate. `bun run gate:proxy` verifies tunnel success with a controlled upstream, production private-address denial, hostname/port denial, redirect blocking, malformed request rejection, direct bypass blocking, no published ports and proxy cleanup by kill.
+- Live read-only access used exactly `sqli.2026.holidayhackchallenge.com:443`. The supplied player URL lived only in private runtime state. A scripted specialist request through the broker fetched the login page twice, with the second GET using the cookie jar; HTTP 200, one session cookie. Direct sandbox bypass failed. This was not an LLM solve: no login, register, reset, injection or badge request was made. Runtime evidence is retained under `~/.redcell/sqli-access/`; containers and networks were removed.
+
 ## Known gaps
 
-1. **No egress path to real targets.** Sandboxes are on an internal network, so nothing outside the dummy target is reachable. A real event needs an allowlist egress proxy (design decision pending).
-2. Sandbox image is plain `alpine:3`; a real tooling image (curl, python, nmap, etc.) is not chosen.
-3. M5 is covered by unit tests only; the scribe writer has not been exercised by a live model yet.
-4. The gate shows the designed controls work in this setup; it is not an escape-resistance audit (no kernel/container breakout testing).
-5. Scope check is on declared `targets`; real confinement is the network design above.
+1. No real-target solve has run yet. The next scope must bound SQL login/search actions and observe how the game marks completion.
+2. Sandbox tooling is curl plus Alpine utilities; Python, sqlmap, nmap and other tools are not installed.
+3. The gate is not an escape-resistance audit (no kernel/container breakout testing).
+4. Scope checks on declared `targets` are advisory compared with actual proxy/network confinement. A permitted CONNECT tunnel can carry arbitrary traffic to that host/port, so action scope still matters.
+5. Production proxy supports public IPv4 destinations only. CONNECT-aware clients are required; setting HTTP_PROXY alone does not make all raw-TCP tools proxy-aware.
 
 ## Next
-The egress proxy decision (deferred by Daniel until the smoke run), then M6: a live run on one already-solved or skipped Skills Quest challenge.
+A separately approved, bounded SQL Injection objective run through the redcell team, with game completion checked by the operator.
 
 ## Tests
 
-`bun test` (40 tests): hash chain and tamper detection, JSONL derivation, authority (forged `verified`, cross-role token, consumed approval replay, artifact writes impossible), admission (scope, approvals, breakers, rate/budget, leases, captain-down), recovery, redaction/cap/truncation, submission flow, kill, launch-record pinning, socket round trip. Containment, authority and kill tests with real containers are in `bun run gate` (M4).
+`bun test` (44 tests): hash chain and tamper detection, JSONL derivation, authority (forged `verified`, cross-role token, consumed approval replay, artifact writes impossible), admission (scope, approvals, breakers, rate/budget, leases, captain-down), recovery, redaction/cap/truncation, submission flow, kill, launch-record pinning, socket round trip. Containment, authority and kill tests with real containers are in `bun run gate` (M4).
