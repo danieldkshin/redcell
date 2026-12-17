@@ -35,6 +35,7 @@ test("lint rejects missing, duplicate and out-of-order sections with a fixable m
   const { h, dir, art } = await solved();
   const good = goodWriteup(art);
   expect(await bad(h, good.replace(/## Mitigation[\s\S]*?(?=## Lessons)/, ""))).toContain('missing section "## Mitigation"');
+  expect(await bad(h, good.replace(/## Impact[\s\S]*?(?=## Mitigation)/, ""))).toContain('missing section "## Impact"');
   expect(await bad(h, good + "\n## Solution\nagain [artifact:" + art.slice(0, 12) + "]\n")).toContain('duplicate section "Solution"');
   const swapped = good.replace("## Dead ends", "## TEMP").replace("## Solution", "## Dead ends").replace("## TEMP", "## Solution");
   expect(await bad(h, swapped)).toContain("out of order");

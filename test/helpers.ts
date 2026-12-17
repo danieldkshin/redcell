@@ -63,6 +63,9 @@ ${o.extra ?? ""}
 ## Answer
 \`flag{kept}\` ${c}
 
+## Impact
+Anyone who can reach the shop can read the secret file without logging in.
+
 ## Mitigation
 Serve only intended paths and require authentication on anything under /secret.
 

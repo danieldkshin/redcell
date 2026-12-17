@@ -57,6 +57,7 @@ Write exactly these "## " sections, in this order (References optional, nothing 
 ## Dead ends  (2-4 bullets: idea, what happened, why it failed; only ones that appear in the history)
 ## Solution  (numbered steps. Before each step one sentence on WHY, after it what the output proved. Minimal commands and code in fenced blocks WITH a language tag, copied from the history. Say if the path looks unintended.)
 ## Answer  (the answer or flag on one line, exactly as recorded, plus its citation. If unsolved, say what is known.)
+## Impact  (1-3 sentences: what an attacker gains and what it means for the owner, in plain language)
 ## Mitigation  (concrete, specific to this flaw; not generic advice)
 ## Lessons learned  (3-5 bullets: what to check first next time, tools or techniques)
 

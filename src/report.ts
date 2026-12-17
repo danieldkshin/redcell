@@ -3,7 +3,7 @@ import type { Config } from "./config";
 import type { Store } from "./store";
 import { parseFrontmatter } from "./recall";
 
-export const REQUIRED_SECTIONS = ["TL;DR", "Challenge", "First look", "Dead ends", "Solution", "Answer", "Mitigation", "Lessons learned"] as const;
+export const REQUIRED_SECTIONS = ["TL;DR", "Challenge", "First look", "Dead ends", "Solution", "Answer", "Impact", "Mitigation", "Lessons learned"] as const;
 const OPTIONAL_SECTIONS = ["References"];
 const BROKER_SECTIONS = [/^appendix/i, /^verification record/i, /^command log/i, /^ai orchestration/i];
 
