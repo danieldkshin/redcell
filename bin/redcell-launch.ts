@@ -64,24 +64,36 @@ function panes(): Record<string, string> {
 }
 const brokerCmd = `cd ${q(repo)} && REDCELL_HOME=${q(home)} bun bin/redcell-broker.ts ${event}`;
 const feedCmd = `cd ${q(repo)} && REDCELL_HOME=${q(home)} bun bin/redcell-tail.ts ${event}`;
-const plan: [string, string][] = [["broker-log", brokerCmd]];
-const roleCmds = Object.keys(MODELS).map((r) => [r, null] as [string, string | null]);
+const operatorCmd = [
+  `cd ${q(repo)}`,
+  `export REDCELL_HOME=${q(home)}`,
+  `echo '== operator =='`,
+  `echo 'status:   bun bin/redcell-human.ts ${event} status'`,
+  `echo 'approve:  bun bin/redcell-human.ts ${event} approve <seq> [reason]'`,
+  `echo 'reject:   bun bin/redcell-human.ts ${event} reject <seq> [reason]'`,
+  `echo 'promote:  bun bin/redcell-human.ts ${event} promote <finding-id> <reason>'`,
+  `echo 'kill:     bun bin/redcell-kill.ts ${event}'`,
+  `bash`,
+].join(" && ");
 
 if (dry) {
   console.log("DRY RUN (nothing started)\n");
   console.log("broker-log:", brokerCmd);
   console.log("control:", feedCmd);
-  for (const [r] of roleCmds) console.log(`${r}: ${roleCommand(r)}`);
+  console.log("operator:", operatorCmd);
+  for (const r of Object.keys(MODELS)) console.log(`${r}: ${roleCommand(r)}`);
   process.exit(0);
 }
 
 const p = panes();
-for (const need of ["broker-log", "control", ...Object.keys(MODELS)]) if (!p[need]) throw new Error(`Herdr pane "${need}" not found in ${wsName}`);
+for (const need of ["broker-log", "control", "operator", ...Object.keys(MODELS)]) if (!p[need]) throw new Error(`Herdr pane "${need}" not found in ${wsName}`);
 const run = (label: string, cmd: string) => { execFileSync("herdr", ["pane", "run", p[label], cmd]); };
 run("broker-log", brokerCmd);
 const sock = path.join(runDir, "broker.sock");
 for (let i = 0; i < 50 && !fs.existsSync(sock); i++) await Bun.sleep(200);
 if (!fs.existsSync(sock)) throw new Error("broker did not come up; check the broker-log pane");
 run("control", feedCmd);
+run("operator", operatorCmd);
 for (const r of Object.keys(MODELS)) run(r, roleCommand(r));
 console.log(`launched ${event}. Kill: bun ${path.join(repo, "bin", "redcell-kill.ts")} ${event}`);
+console.log(`operator:  bun ${path.join(repo, "bin", "redcell-human.ts")} ${event} status|approve|reject|promote`);
