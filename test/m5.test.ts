@@ -89,7 +89,7 @@ test("scribe writer: broker stamps frontmatter, redacts our secrets, keeps draft
   expect(fs.readFileSync(file, "utf8")).toContain("status: reviewed");
 
   // oversized
-  expect(await h.code(h.call("scribe", "write_writeup", { challenge: "web-1", markdown: "x".repeat(90_000) }))).toBe("too_large");
+  expect(await h.code(h.call("scribe", "write_writeup", { challenge: "web-1", markdown: "x".repeat(600_000) }))).toBe("too_large");
   expect(h.store.events().some((e) => e.kind === "state_change" && e.body.includes("writeup_written"))).toBe(true);
   fs.rmSync(dir, { recursive: true });
 });

@@ -21,8 +21,6 @@ export function lintSummary(md: string, challengeSlugs: Set<string>, verifiedSlu
     if (cur) parts[cur] += line + "\n";
   }
   if (order.join("|") !== SUMMARY_SECTIONS.join("|")) issues.push(`sections must be exactly, in order: ${SUMMARY_SECTIONS.map((s) => "## " + s).join(", ")}`);
-  const words = body.split(/\s+/).filter(Boolean).length;
-  if (words > 450) issues.push(`summary is ${words} words; keep it under 450`);
   if (/\b(TODO|TBD|PLACEHOLDER|lorem ipsum)\b/i.test(body)) issues.push("leftover placeholder text");
   if (/appendix/i.test(body)) issues.push("do not write appendices; the stitcher builds them");
   const noTokens = (parts["Overview"] ?? "").replace(/\[challenge:[^\]]*\]/g, "");

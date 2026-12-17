@@ -4,7 +4,7 @@ import * as path from "node:path";
 import { redact } from "./artifacts";
 import { parseFrontmatter } from "./recall";
 
-export const MAX_WRITEUP_BYTES = 80_000;
+export const MAX_WRITEUP_BYTES = 500_000; // sanity cap only; detail is preferred, shorten later if the contest needs it
 
 export class WriteupError extends Error { constructor(public code: string, m: string) { super(m); } }
 

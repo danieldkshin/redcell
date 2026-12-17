@@ -223,7 +223,7 @@ export class Broker {
   private writeReportOp(id: Identity, args: { markdown?: string }) {
     if (roleClass(id.role) !== "scribe") throw new BrokerError("forbidden", "only the scribe writes the report summary");
     if (typeof args.markdown !== "string") throw new BrokerError("bad_args", "markdown required");
-    if (Buffer.byteLength(args.markdown) > 20_000) throw new BrokerError("too_large", "summary over 20000 bytes");
+    if (Buffer.byteLength(args.markdown) > 200_000) throw new BrokerError("too_large", "summary over 200000 bytes");
     const ws = challengeWriteups(this.d.config.ctfDir, this.d.config.event);
     const issues = lintSummary(args.markdown, new Set(ws.map((w) => w.slug)), new Set(ws.filter((w) => w.verified).map((w) => w.slug)));
     if (issues.length) throw new BrokerError("bad_summary", "fix these and resubmit: " + issues.join("; "));
