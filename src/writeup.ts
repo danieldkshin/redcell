@@ -5,6 +5,8 @@ import { redact } from "./artifacts";
 import { parseFrontmatter } from "./recall";
 
 export const MAX_WRITEUP_BYTES = 500_000; // sanity cap only; detail is preferred, shorten later if the contest needs it
+export const MAX_REPLAY_BYTES = 100_000;
+export const MAX_ASSET_BYTES = 50_000_000; // 50 MB per asset
 
 export class WriteupError extends Error { constructor(public code: string, m: string) { super(m); } }
 
@@ -54,4 +56,39 @@ export function writeWriteup(i: WriteupInput): { path: string; versioned: string
   fs.writeFileSync(file, fm + head + body + "\n" + appx);
   if (i.eventsJsonl !== undefined) fs.writeFileSync(path.join(dir, "events.jsonl"), redact(i.eventsJsonl, i.secrets));
   return { path: path.relative(root, file), versioned: versioned ? path.relative(root, versioned) : null };
+}
+
+/** Writes 44-ctf/<event>/<challenge>/replay.sh — a standalone script to replay the solve. Never overwrites a human-reviewed copy. */
+export function writeReplay(ctfDir: string, event: string, challenge: string, script: string, secrets: string[]): { path: string } {
+  if (Buffer.byteLength(script) > MAX_REPLAY_BYTES) throw new WriteupError("too_large", `replay script over ${MAX_REPLAY_BYTES} bytes`);
+  if (!script.startsWith("#!/")) throw new WriteupError("bad_replay", "replay script must start with a shebang (#!/usr/bin/env bash or similar)");
+  const root = fs.realpathSync(ctfDir);
+  const dir = path.join(root, slug(event), slug(challenge));
+  if (!dir.startsWith(root + path.sep)) throw new WriteupError("bad_path", "path escapes 44-ctf");
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, "replay.sh");
+  if (fs.existsSync(file)) {
+    // Allow overwriting only if the existing script has the auto-generated marker
+    const existing = fs.readFileSync(file, "utf8");
+    if (!existing.includes("# redcell:auto-generated")) throw new WriteupError("protected", "existing replay.sh was manually edited; not overwriting");
+  }
+  const header = `#!/usr/bin/env bash\n# redcell:auto-generated — replay script for ${slug(challenge)} (${slug(event)})\n# Usage: HOST=<target> ID=<resource_id> ./replay.sh\n# To download challenge assets: ./replay.sh --assets\n`;
+  const body = redact(script.replace(/^#!\/[^\n]*\n/, ""), secrets);
+  fs.writeFileSync(file, header + body, { mode: 0o755 });
+  return { path: path.relative(root, file) };
+}
+
+/** Writes 44-ctf/<event>/<challenge>/assets/<filename> — raw challenge files for offline study/replay. */
+export function saveAsset(ctfDir: string, event: string, challenge: string, filename: string, data: Buffer | string, secrets: string[]): { path: string } {
+  if (!filename || /[\/\\\0]/.test(filename) || filename.startsWith(".")) throw new WriteupError("bad_name", "invalid asset filename");
+  const root = fs.realpathSync(ctfDir);
+  const assetDir = path.join(root, slug(event), slug(challenge), "assets");
+  if (!assetDir.startsWith(root + path.sep)) throw new WriteupError("bad_path", "path escapes 44-ctf");
+  fs.mkdirSync(assetDir, { recursive: true });
+  const file = path.join(assetDir, filename);
+  if (!file.startsWith(assetDir + path.sep) && file !== assetDir) throw new WriteupError("bad_path", "filename traversal");
+  const bytes = typeof data === "string" ? Buffer.from(redact(data, secrets)) : data;
+  if (bytes.length > MAX_ASSET_BYTES) throw new WriteupError("too_large", `asset over ${MAX_ASSET_BYTES} bytes`);
+  fs.writeFileSync(file, bytes);
+  return { path: path.relative(root, file) };
 }

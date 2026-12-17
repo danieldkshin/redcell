@@ -6,7 +6,7 @@ import type { Recall } from "./recall";
 import { redact as redactSecrets } from "./artifacts";
 import { buildAppendices, lintWriteup } from "./report";
 import { challengeWriteups, lintSummary, saveSummary, writeReport } from "./stitch";
-import { MAX_WRITEUP_BYTES, WriteupError, writeWriteup } from "./writeup";
+import { MAX_WRITEUP_BYTES, WriteupError, writeWriteup, writeReplay, saveAsset } from "./writeup";
 import type { Config } from "./config";
 import { canonical, sha256 } from "./hash";
 import { checkBody, KINDS, NEEDS_LEASE, ROLE_KINDS, roleClass } from "./kinds";
@@ -176,6 +176,8 @@ export class Broker {
       case "history": return this.history(id, args);
       case "recall": return this.recall(id, args);
       case "write_writeup": return this.writeWriteupOp(id, args);
+      case "write_replay": return this.writeReplayOp(id, args);
+      case "save_asset": return this.saveAssetOp(id, args);
       case "write_report": return this.writeReportOp(id, args);
       default: throw new BrokerError("bad_op", `unknown op ${op}`);
     }
@@ -222,6 +224,41 @@ export class Broker {
       this.d.store.tx(() => this.emit(BROKER, challenge, "state_change", { what: "writeup_written", detail: `${r.path}${r.versioned ? " (previous kept at " + r.versioned + ")" : ""}` }));
       this.d.recall?.reindex();
       return { ...r, verified, status: "auto-draft" };
+    } catch (e: any) {
+      if (e instanceof WriteupError) throw new BrokerError(e.code, e.message);
+      throw e;
+    }
+  }
+
+  private writeReplayOp(id: Identity, args: { challenge?: string; script?: string }) {
+    if (roleClass(id.role) !== "scribe") throw new BrokerError("forbidden", "only the scribe writes replay scripts");
+    const challenge = String(args.challenge ?? "");
+    if (!challenge || typeof args.script !== "string") throw new BrokerError("bad_args", "challenge and script required");
+    const known = this.q("SELECT 1 FROM events WHERE challenge=? LIMIT 1", challenge);
+    if (!known) throw new BrokerError("bad_ref", "unknown challenge");
+    try {
+      const r = writeReplay(this.d.config.ctfDir, this.d.config.event, challenge, args.script, this.d.config.secrets);
+      this.d.store.tx(() => this.emit(BROKER, challenge, "state_change", { what: "replay_written", detail: r.path }));
+      return r;
+    } catch (e: any) {
+      if (e instanceof WriteupError) throw new BrokerError(e.code, e.message);
+      throw e;
+    }
+  }
+
+  private saveAssetOp(id: Identity, args: { challenge?: string; filename?: string; data?: string }) {
+    // Both scribe and specialist may save assets.
+    const cls = roleClass(id.role);
+    if (cls !== "scribe" && cls !== "specialist") throw new BrokerError("forbidden", "only scribe or specialist may save assets");
+    const challenge = String(args.challenge ?? "");
+    const filename = String(args.filename ?? "");
+    if (!challenge || !filename || typeof args.data !== "string") throw new BrokerError("bad_args", "challenge, filename and data required");
+    const known = this.q("SELECT 1 FROM events WHERE challenge=? LIMIT 1", challenge);
+    if (!known) throw new BrokerError("bad_ref", "unknown challenge");
+    try {
+      const r = saveAsset(this.d.config.ctfDir, this.d.config.event, challenge, filename, args.data, this.d.config.secrets);
+      this.d.store.tx(() => this.emit(BROKER, challenge, "state_change", { what: "asset_saved", detail: r.path }));
+      return r;
     } catch (e: any) {
       if (e instanceof WriteupError) throw new BrokerError(e.code, e.message);
       throw e;

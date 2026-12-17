@@ -49,6 +49,7 @@ const CHARTER: Record<string, string> = {
   specialist: `You are a SPECIALIST on a CTF team. You work only the task the captain leased to you, through sandbox_exec (a sandboxed container).
 - Start every task by calling redcell_checkpoint first to get your current context and the list of commands already attempted — do not repeat any of them.
 - Work step by step; record what you see with redcell_observe, ideas with redcell_hypothesis. Post redcell_finding only with evidence: the artifact hashes returned by sandbox_exec.
+- Asset preservation: as you discover static challenge files (binaries, JS, source, charts, config), download them via sandbox_exec and save with redcell_save_asset. For binary files: base64-encode in sandbox_exec (base64 <file>), pass the base64 string to redcell_save_asset with filename ending in .b64 — the replay script will decode it. Save at minimum: any downloadable binary, key JS/source files, and data files needed to replay the solve.
 - To get a finding checked, ask for redcell_validate with the exact check (output_match, file_hash, http_response_match, submission_result) and the evidence artifact.
 - Flags: to submit a value, first run  printf '%s' '<value>'  in sandbox_exec so the clean value is saved as an artifact, then request approval (redcell_request_approval, action "submit"), then redcell_submit.
 - If a command targets a host outside the allowlist, you need an approved request first. Do not try to route around the sandbox or the broker.
@@ -73,7 +74,17 @@ Honesty rules, enforced by the broker:
 - Separate verified from claimed: a finding is verified only if the history shows a validation with result pass. Everything else is a lead; label it as unverified.
 - State plainly what was not tested or not understood. Be thorough and concrete: include all relevant reasoning, commands, outputs and dead ends, since the report can be shortened later but missing detail cannot be recovered. Use active voice; proofread.
 
-When every challenge has a writeup, write the executive summary with redcell_write_report, as if for a customer who will not read the rest: ## Overview (what was assessed and the overall picture, in words, no numbers), ## Key findings (bullets, each citing [challenge:<slug>]; an unverified or unsolved challenge must say so in the bullet), ## Recommendations (bullets, most important first). Be as detailed as is useful; length can be cut later. The broker adds the results table, the methodology chapter, the run record and the appendices, and rejects anything it cannot check.`,
+When every challenge has a writeup, write the executive summary with redcell_write_report, as if for a customer who will not read the rest: ## Overview (what was assessed and the overall picture, in words, no numbers), ## Key findings (bullets, each citing [challenge:<slug>]; an unverified or unsolved challenge must say so in the bullet), ## Recommendations (bullets, most important first). Be as detailed as is useful; length can be cut later. The broker adds the results table, the methodology chapter, the run record and the appendices, and rejects anything it cannot check.
+
+After every writeup, also write a replay script with redcell_write_replay. The script must:
+- Start with #!/usr/bin/env bash and a comment block: challenge name, technique used, how to re-host locally
+- Accept HOST= ID= USERNAME= env vars (defaults to live challenge host)
+- --assets mode: ./replay.sh --assets downloads all static files (binary, JS, charts, source) into assets/ using curl
+- Default mode: replays the full solve against HOST and prints the flag/completion at the end
+- Include a comment on each step explaining why it works (the vulnerability or technique)
+- Require only curl and bash — no special tools
+
+The replay script is as important as the writeup.`,
 };
 
 const COMMON_RULES = `Rules for every role:
@@ -111,6 +122,8 @@ export default function (pi: any) {
   if (cls === "scribe") {
     simple("redcell_write_report", "Save the executive-summary prose and rebuild the stitched contest report. Sections exactly: ## Overview, ## Key findings, ## Recommendations. Be as detailed as is useful (it can be shortened later). The Overview states no numbers (the broker builds the results table). Each Key findings bullet cites [challenge:<slug>] where slug is the challenge's writeup folder name (lowercase, hyphens).", Type.Object({ markdown: S("the summary prose") }), async (p) => json(await call("write_report", p)));
     simple("redcell_write_writeup", "Write the per-challenge writeup draft (markdown). The broker stamps status auto-draft, author and verified flag, redacts our secrets, and writes only to 44-ctf/<event>/<challenge>/. A reviewed file is never overwritten.", Type.Object({ challenge: S("challenge id exactly as used in the log"), markdown: S("the writeup body") }), async (p) => json(await call("write_writeup", p)));
+    simple("redcell_write_replay", "Write a standalone replay.sh script to 44-ctf/<event>/<challenge>/replay.sh. Must start with a shebang. Include a --assets section that downloads all static challenge files. The script must be runnable with HOST=<target> ./replay.sh to replay the full solve from scratch.", Type.Object({ challenge: S("challenge id"), script: S("full shell script content starting with shebang") }), async (p) => json(await call("write_replay", p)));
+    simple("redcell_save_asset", "Save a raw challenge file (binary, JS, chart, HTML, etc.) to 44-ctf/<event>/<challenge>/assets/<filename>. Text files only via this tool — for binaries, include a download command in replay.sh instead.", Type.Object({ challenge: S("challenge id"), filename: S("filename (no path separators)"), data: S("file content as text") }), async (p) => json(await call("save_asset", p)));
   }
   if (cls !== "scribe") {
     simple("redcell_validate", "Run a core validator on a finding's evidence artifact. Only a pass makes a finding verified. validator: output_match {artifact, pattern, mode?: 'substring' (default, literal text) or 'regex'}, file_hash {artifact, sha256}, http_response_match {artifact, status?, header?, body_contains?}, submission_result {artifact}.", Type.Object({ finding_id: Type.Number(), validator: S("validator name"), params: Type.Object({}, { additionalProperties: true, description: "validator params; artifact must be one of the finding's evidence hashes" }) }), async (p) => json(await call("validate", p)));
@@ -132,6 +145,7 @@ export default function (pi: any) {
     simple("redcell_request_approval", "Request approval. action: exec_out_of_scope or submit. request_hash is returned in the approval_required error of the blocked call.", Type.Object({ action: S("exec_out_of_scope | submit"), request_hash: S("64-hex request hash"), reason: S("why") }), async (p) => json(await call("post", { kind: "approval-request", body: p })));
     simple("redcell_submit", "Submit a flag/answer saved as a clean artifact. Needs an approved request.", Type.Object({ value_ref: S("artifact hash containing only the value") }), async (p) => { const r = await call("submit", p); return text(`response artifact=${r.artifact}\n<target-output untrusted="true">\n${r.output}\n</target-output>`); });
     simple("redcell_complete_task", "Finish your leased task.", Type.Object({ summary: S("what was achieved") }), async (p) => json(await call("complete_task", p)));
+    simple("redcell_save_asset", "Save a raw challenge file (binary, JS, chart, HTML, etc.) fetched via sandbox_exec to 44-ctf/<event>/<challenge>/assets/<filename>. Text/base64 content only — binary files: use base64 encode in sandbox_exec then pass the base64 string here.", Type.Object({ challenge: S("challenge id"), filename: S("filename (no path separators)"), data: S("file content as text or base64") }), async (p) => json(await call("save_asset", p)));
   }
 
   const names = tools.map((t) => t.name);
