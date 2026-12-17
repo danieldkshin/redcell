@@ -15,11 +15,13 @@ if (!event || !/^[a-z0-9][a-z0-9-]{1,40}$/.test(event)) { console.error("usage: 
 const repo = path.join(import.meta.dir, "..");
 const home = process.env.REDCELL_HOME ?? path.join(os.homedir(), ".redcell");
 const runDir = path.join(home, event);
+// Default: local Strata model (no frontier cyber-safeguard refusals). Override per role via REDCELL_MODEL_*.
+const LOCAL = "strata/local";
 const MODELS: Record<string, string> = {
-  captain: process.env.REDCELL_MODEL_CAPTAIN ?? "anthropic/claude-sonnet-5-5",
-  "specialist-1": process.env.REDCELL_MODEL_SPECIALIST ?? "anthropic/claude-sonnet-5-5",
-  "specialist-2": process.env.REDCELL_MODEL_SPECIALIST ?? "anthropic/claude-sonnet-5-5",
-  scribe: process.env.REDCELL_MODEL_SCRIBE ?? "anthropic/claude-haiku-5-5",
+  captain: process.env.REDCELL_MODEL_CAPTAIN ?? LOCAL,
+  "specialist-1": process.env.REDCELL_MODEL_SPECIALIST ?? LOCAL,
+  "specialist-2": process.env.REDCELL_MODEL_SPECIALIST ?? LOCAL,
+  scribe: process.env.REDCELL_MODEL_SCRIBE ?? LOCAL,
 };
 const q = (s: string) => "'" + s.replace(/'/g, "'\\''") + "'";
 
