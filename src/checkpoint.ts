@@ -49,6 +49,22 @@ export function buildCheckpoint(store: Store, role: string, now: number, opts: {
   if (bad.length === 0) lines.push("(none)");
   for (const e of bad) lines.push(`- seq ${e.seq} ${e.kind}: ${summarize(JSON.parse(e.body))}`);
 
+  // Commands already attempted on the active challenge — prevents re-deriving the same curls on each new task.
+  if (cls === "specialist" && challenges.length) {
+    const tried = q<{ body: string }>("SELECT body FROM events WHERE kind='attempt' AND challenge=? ORDER BY seq DESC LIMIT 60", challenges[0]);
+    const seen = new Set<string>();
+    const uniq: string[] = [];
+    for (const e of tried) {
+      const cmd = (JSON.parse(e.body).command ?? "").slice(0, 120);
+      const key = cmd.replace(/\s+/g, " ").trim();
+      if (!seen.has(key)) { seen.add(key); uniq.push(cmd); }
+      if (uniq.length >= 40) break;
+    }
+    lines.push(`## Commands already attempted on ${challenges[0]} (do NOT repeat these; try something different)`);
+    if (uniq.length === 0) lines.push("(none yet)");
+    else for (const c of uniq) lines.push(`- ${c}`);
+  }
+
   lines.push(`## Last ${LAST_N} events${challenges.length ? " for " + challenges.join(",") : ""}`);
   const recent = q<any>("SELECT seq, role, kind, challenge, body FROM events ORDER BY seq DESC LIMIT 400").filter((e) => inScope(e.challenge)).slice(0, LAST_N).reverse();
   if (recent.length === 0) lines.push("(none)");

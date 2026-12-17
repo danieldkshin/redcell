@@ -156,6 +156,34 @@ export default function (pi: any) {
     } catch { return { systemPrompt: sp }; }
   });
 
+  // ----- scribe: real-time event digest (every 60 s, only if new events exist) -----
+  if (cls === "scribe") {
+    let lastScribeSeq = 0;
+    let scribeTimer: ReturnType<typeof setInterval> | null = null;
+    pi.on("session_start", async () => {
+      if (scribeTimer) return; // already running
+      scribeTimer = setInterval(async () => {
+        if (stopped) { if (scribeTimer) clearInterval(scribeTimer); return; }
+        try {
+          const r = await call("history", { from_seq: lastScribeSeq, limit: 30 });
+          if (!r.events?.length) return;
+          const newest = r.events[r.events.length - 1].seq as number;
+          if (newest <= lastScribeSeq) return;
+          lastScribeSeq = newest;
+          const lines = (r.events as any[]).map((e: any) =>
+            `seq=${e.seq} ${e.role} ${e.kind}: ${String(JSON.parse(e.body).text ?? JSON.parse(e.body).claim ?? JSON.parse(e.body).goal ?? JSON.parse(e.body).command ?? "").slice(0, 120)}`
+          );
+          const more = r.more ? " (more available)" : "";
+          pi.sendMessage(
+            { customType: "redcell-notice", content: `[redcell broker] ${lines.length} new event(s) since seq ${lastScribeSeq - lines.length + 1}${more}:\n${lines.join("\n")}`, display: true },
+            { triggerTurn: true, deliverAs: "steer" }
+          );
+        } catch { /* broker not ready yet; retry next tick */ }
+      }, 60_000);
+    });
+    pi.on("session_shutdown", () => { if (scribeTimer) clearInterval(scribeTimer); });
+  }
+
   // ----- push from the broker -----
   let sub: net.Socket | null = null;
   function connectPush() {
