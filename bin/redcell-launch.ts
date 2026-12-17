@@ -49,7 +49,7 @@ function roleCommand(role: string): string {
     `REDCELL_TOKEN_FILE=${q(path.join(runDir, "tokens", role))}`, `PI_CODING_AGENT_DIR=${q(piDir)}`,
   ].join(" ");
   const names = role.startsWith("specialist") ? "redcell_*,sandbox_exec" : "redcell_*";
-  return `cd ${q(work)} && ${env} pi -ne -nc -ns -np --no-session --model ${MODELS[role]} --tools ${q(names)} -e ${q(path.join(repo, "extension", "redcell.ts"))}`;
+  return `cd ${q(work)} && ${env} pi -ne -nc -ns -np --no-session --model ${q(MODELS[role])} --tools ${q(names)} -e ${q(path.join(repo, "extension", "redcell.ts"))}`;
 }
 
 const herdr = (a: string[]) => JSON.parse(execFileSync("herdr", a, { encoding: "utf8" }));
