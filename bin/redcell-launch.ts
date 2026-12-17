@@ -110,6 +110,11 @@ const run = (label: string, cmd: string) => { execFileSync("herdr", ["pane", "ru
   for (const pid of (r.stdout ?? "").trim().split("\n").filter(Boolean)) {
     try { process.kill(Number(pid), "SIGTERM"); } catch { /* already gone */ }
   }
+  // Also kill any stale broker processes from previous runs.
+  const b = spawnSync("pgrep", ["-f", "redcell-broker.ts"], { encoding: "utf8" });
+  for (const pid of (b.stdout ?? "").trim().split("\n").filter(Boolean)) {
+    try { process.kill(Number(pid), "SIGTERM"); } catch { /* already gone */ }
+  }
 }
 await Bun.sleep(500); // let them exit before starting new ones
 run("broker-log", brokerCmd);
