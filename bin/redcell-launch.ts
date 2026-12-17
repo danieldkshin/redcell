@@ -1,6 +1,8 @@
 #!/usr/bin/env bun
 // Start the broker and the four Pi roles in the Herdr "Redcell" workspace panes.
-// Usage: bun bin/redcell-launch.ts <event> [--dry-run] [--workspace Redcell]
+// Usage: bun bin/redcell-launch.ts <event> <challenge> [--dry-run] [--workspace Redcell]
+// Each challenge gets a fresh isolated run dir: ~/.redcell/<event>-<challenge>/
+// config.json is auto-created with event + challenge if not already present.
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -9,14 +11,19 @@ import { sandboxUp, proxyUp, sandboxDown, DEFAULT_IMAGE } from "../src/sandbox";
 import type { Destination } from "../src/proxy";
 
 const args = process.argv.slice(2);
-const event = args.find((a) => !a.startsWith("--"));
+const positional = args.filter((a) => !a.startsWith("--"));
 const dry = args.includes("--dry-run");
 const wsName = args.includes("--workspace") ? args[args.indexOf("--workspace") + 1] : "Redcell";
-if (!event || !/^[a-z0-9][a-z0-9-]{1,40}$/.test(event)) { console.error("usage: redcell-launch <event> [--dry-run] [--workspace Redcell]"); process.exit(2); }
+const event = positional[0];
+const challenge = positional[1];
+if (!event || !/^[a-z0-9][a-z0-9-]{1,40}$/.test(event)) { console.error("usage: redcell-launch <event> <challenge> [--dry-run] [--workspace Redcell]"); process.exit(2); }
+if (!challenge || !/^[a-z0-9][a-z0-9-]{1,60}$/.test(challenge)) { console.error("usage: redcell-launch <event> <challenge> [--dry-run] [--workspace Redcell]"); process.exit(2); }
 
+// Run dir is scoped to the specific challenge — fresh DB per challenge, no cross-contamination.
+const runName = `${event}-${challenge}`;
 const repo = path.join(import.meta.dir, "..");
 const home = process.env.REDCELL_HOME ?? path.join(os.homedir(), ".redcell");
-const runDir = path.join(home, event);
+const runDir = path.join(home, runName);
 // Default: local Strata model (no frontier cyber-safeguard refusals). Override per role via REDCELL_MODEL_*.
 const LOCAL = "strata/local";
 const MODELS: Record<string, string> = {
@@ -55,26 +62,29 @@ function panes(): Record<string, string> {
 }
 
 // Record the real role models in the config so the writeup's AI-orchestration appendix is true.
+// Also seed event + challenge if config.json is new.
 {
   const cfgFile = path.join(runDir, "config.json");
   fs.mkdirSync(runDir, { recursive: true, mode: 0o700 });
   const cur = fs.existsSync(cfgFile) ? JSON.parse(fs.readFileSync(cfgFile, "utf8")) : {};
   if (!dry && !fs.existsSync(path.join(runDir, "launch.json"))) {
+    if (!cur.event) cur.event = event;
+    if (!cur.challenge) cur.challenge = challenge;
     cur.roles = Object.entries(MODELS).map(([role, model]) => ({ role, model }));
     fs.writeFileSync(cfgFile, JSON.stringify(cur, null, 2), { mode: 0o600 });
   }
 }
-const brokerCmd = `cd ${q(repo)} && REDCELL_HOME=${q(home)} bun bin/redcell-broker.ts ${event}`;
-const feedCmd = `cd ${q(repo)} && REDCELL_HOME=${q(home)} bun bin/redcell-tail.ts ${event}`;
+const brokerCmd = `cd ${q(repo)} && REDCELL_HOME=${q(home)} bun bin/redcell-broker.ts ${runName}`;
+const feedCmd = `cd ${q(repo)} && REDCELL_HOME=${q(home)} bun bin/redcell-tail.ts ${runName}`;
 const operatorCmd = [
   `cd ${q(repo)}`,
   `export REDCELL_HOME=${q(home)}`,
   `echo '== operator =='`,
-  `echo 'status:   bun bin/redcell-human.ts ${event} status'`,
-  `echo 'approve:  bun bin/redcell-human.ts ${event} approve <seq> [reason]'`,
-  `echo 'reject:   bun bin/redcell-human.ts ${event} reject <seq> [reason]'`,
-  `echo 'promote:  bun bin/redcell-human.ts ${event} promote <finding-id> <reason>'`,
-  `echo 'kill:     bun bin/redcell-kill.ts ${event}'`,
+  `echo 'status:   bun bin/redcell-human.ts ${runName} status'`,
+  `echo 'approve:  bun bin/redcell-human.ts ${runName} approve <seq> [reason]'`,
+  `echo 'reject:   bun bin/redcell-human.ts ${runName} reject <seq> [reason]'`,
+  `echo 'promote:  bun bin/redcell-human.ts ${runName} promote <finding-id> <reason>'`,
+  `echo 'kill:     bun bin/redcell-kill.ts ${runName}'`,
   `bash`,
 ].join(" && ");
 
@@ -104,16 +114,16 @@ if (!fs.existsSync(sock)) throw new Error("broker did not come up; check the bro
   const cfgFile = path.join(runDir, "config.json");
   const cfg = fs.existsSync(cfgFile) ? JSON.parse(fs.readFileSync(cfgFile, "utf8")) : {};
   const allowlist: Destination[] = Array.isArray(cfg.allowlist) ? cfg.allowlist : [];
-  sandboxDown(event); // clean up any stale containers from a previous run
+  sandboxDown(runName); // clean up any stale containers from a previous run
   if (allowlist.length) {
-    proxyUp(event, allowlist);
-    sandboxUp(event, ["specialist-1", "specialist-2"], DEFAULT_IMAGE, true);
+    proxyUp(runName, allowlist);
+    sandboxUp(runName, ["specialist-1", "specialist-2"], DEFAULT_IMAGE, true);
   } else {
-    sandboxUp(event, ["specialist-1", "specialist-2"], DEFAULT_IMAGE, false);
+    sandboxUp(runName, ["specialist-1", "specialist-2"], DEFAULT_IMAGE, false);
   }
   // Wait until both specialist containers are running (up to 15 s).
   for (let i = 0; i < 30; i++) {
-    const r = spawnSync("docker", ["ps", "-q", "--filter", `label=redcell=${event}`, "--filter", "name=specialist", "--filter", "status=running"], { encoding: "utf8" });
+    const r = spawnSync("docker", ["ps", "-q", "--filter", `label=redcell=${runName}`, "--filter", "name=specialist", "--filter", "status=running"], { encoding: "utf8" });
     if ((r.stdout ?? "").trim().split("\n").filter(Boolean).length >= 2) break;
     await Bun.sleep(500);
   }
@@ -123,5 +133,5 @@ if (!fs.existsSync(sock)) throw new Error("broker did not come up; check the bro
 run("control", feedCmd);
 run("operator", operatorCmd);
 for (const r of Object.keys(MODELS)) run(r, roleCommand(r));
-console.log(`launched ${event}. Kill: bun ${path.join(repo, "bin", "redcell-kill.ts")} ${event}`);
-console.log(`operator:  bun ${path.join(repo, "bin", "redcell-human.ts")} ${event} status|approve|reject|promote`);
+console.log(`launched ${event}/${challenge}. Kill: bun ${path.join(repo, "bin", "redcell-kill.ts")} ${runName}`);
+console.log(`operator:  bun ${path.join(repo, "bin", "redcell-human.ts")} ${runName} status|approve|reject|promote`);

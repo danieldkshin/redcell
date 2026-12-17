@@ -128,14 +128,18 @@ export class Broker {
     if (this.isHalted()) throw new BrokerError("halted", "team is halted");
     const id = this.auth(token);
     const now = this.now();
-    // wall-clock budget
-    if (now - this.startedAt >= this.d.config.budgetWallMs) { this.halt("wall-clock budget exhausted"); throw new BrokerError("halted", "budget exhausted"); }
-    // rate and hourly budget
+    // wall-clock budget (0 = unlimited)
+    if (this.d.config.budgetWallMs > 0 && now - this.startedAt >= this.d.config.budgetWallMs) { this.halt("wall-clock budget exhausted"); throw new BrokerError("halted", "budget exhausted"); }
+    // rate and hourly budget (0 = unlimited)
     this.run("DELETE FROM msg_log WHERE ts < ?", now - 3_600_000);
-    const perMin = (this.q<{ n: number }>("SELECT COUNT(*) AS n FROM msg_log WHERE role=? AND ts >= ?", id.role, now - 60_000))!.n;
-    if (perMin >= this.d.config.roleRatePerMin) throw new BrokerError("rate_limited", `role rate cap ${this.d.config.roleRatePerMin}/min`);
-    const perHour = (this.q<{ n: number }>("SELECT COUNT(*) AS n FROM msg_log"))!.n;
-    if (perHour >= this.d.config.budgetMsgsPerHour) { this.halt("hourly message budget exhausted"); throw new BrokerError("halted", "budget exhausted"); }
+    if (this.d.config.roleRatePerMin > 0) {
+      const perMin = (this.q<{ n: number }>("SELECT COUNT(*) AS n FROM msg_log WHERE role=? AND ts >= ?", id.role, now - 60_000))!.n;
+      if (perMin >= this.d.config.roleRatePerMin) throw new BrokerError("rate_limited", `role rate cap ${this.d.config.roleRatePerMin}/min`);
+    }
+    if (this.d.config.budgetMsgsPerHour > 0) {
+      const perHour = (this.q<{ n: number }>("SELECT COUNT(*) AS n FROM msg_log"))!.n;
+      if (perHour >= this.d.config.budgetMsgsPerHour) { this.halt("hourly message budget exhausted"); throw new BrokerError("halted", "budget exhausted"); }
+    }
     this.run("INSERT INTO msg_log(ts, role) VALUES(?,?)", now, id.role);
     if (id.role === "captain") {
       this.captainLastSeen = now;
@@ -474,9 +478,9 @@ export class Broker {
     const task = this.q<any>("SELECT * FROM tasks WHERE task_id=?", lease.task_id)!;
     const cfg = this.d.config;
 
-    if (task.attempts >= cfg.attemptCap) this.tripBreaker({ ...task }, "attempt_cap", `${task.attempts} attempts reached cap ${cfg.attemptCap}`);
+    if (cfg.attemptCap > 0 && task.attempts >= cfg.attemptCap) this.tripBreaker({ ...task }, "attempt_cap", `${task.attempts} attempts reached cap ${cfg.attemptCap}`);
     const rc = this.q<{ n: number }>("SELECT n FROM request_counts WHERE task_id=? AND request_hash=?", task.task_id, request_hash)?.n ?? 0;
-    if (rc >= cfg.repeatCap) this.tripBreaker({ ...task }, "repeat", `same request ${rc}x without new evidence`);
+    if (cfg.repeatCap > 0 && rc >= cfg.repeatCap) this.tripBreaker({ ...task }, "repeat", `same request ${rc}x without new evidence`);
 
     const outOfScope = targets.length > 0 && !this.inScope(targets);
     let approvalSeq: number | null = null;
@@ -623,7 +627,7 @@ export class Broker {
         this.emit(BROKER, "none", "approval_state", { approval_seq: a.seq, state: "expired" });
       }
     });
-    if (now - this.startedAt >= this.d.config.budgetWallMs) return this.halt("wall-clock budget exhausted");
+    if (this.d.config.budgetWallMs > 0 && now - this.startedAt >= this.d.config.budgetWallMs) return this.halt("wall-clock budget exhausted");
     if (!this.captainDown && now - this.captainLastSeen > this.d.config.captainSilenceMs) {
       this.captainDown = true;
       this.d.store.tx(() => this.emit(BROKER, "none", "state_change", { what: "captain_down", detail: "no captain message for " + this.d.config.captainSilenceMs + " ms" }));

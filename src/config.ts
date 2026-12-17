@@ -8,11 +8,11 @@ export interface Config {
   validatorTimeoutMs: number;
   commandDefaultMs: number;
   commandMaxMs: number;
-  attemptCap: number; // per task
-  repeatCap: number; // same request hash without new evidence
-  roleRatePerMin: number;
-  budgetMsgsPerHour: number;
-  budgetWallMs: number;
+  attemptCap: number; // per task; 0 = unlimited
+  repeatCap: number; // same request hash without new evidence; 0 = unlimited
+  roleRatePerMin: number; // 0 = unlimited
+  budgetMsgsPerHour: number; // 0 = unlimited
+  budgetWallMs: number; // 0 = unlimited
   artifactCapBytes: number; // per event
   approver: { outsideScope: "captain" | "human"; submission: "captain" | "human" };
   allowlist: string[]; // hosts/CIDRs the roles may target without approval
@@ -39,11 +39,11 @@ export function defaultConfig(event: string): Config {
     validatorTimeoutMs: 60_000,
     commandDefaultMs: 5 * 60_000,
     commandMaxMs: 30 * 60_000,
-    attemptCap: 50,
-    repeatCap: 3,
-    roleRatePerMin: 30,
-    budgetMsgsPerHour: 200,
-    budgetWallMs: 4 * 3_600_000,
+    attemptCap: 0,         // unlimited — captain decides when to change approach
+    repeatCap: 3,          // keep: 3 identical requests without new evidence = stuck loop
+    roleRatePerMin: 0,     // unlimited
+    budgetMsgsPerHour: 0,  // unlimited
+    budgetWallMs: 0,       // unlimited
     artifactCapBytes: 2 * 1024 ** 3,
     approver: { outsideScope: "captain", submission: "captain" },
     allowlist: [],
