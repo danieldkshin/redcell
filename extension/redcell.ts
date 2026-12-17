@@ -13,7 +13,7 @@ const cls = ROLE === "captain" ? "captain" : ROLE.startsWith("specialist") ? "sp
 const token = () => fs.readFileSync(TOKEN_FILE, "utf8").trim();
 
 function call(op: string, args: Record<string, unknown> = {}, timeoutMs = 60_000): Promise<any> {
-  return new Promise((resolve, reject) => {
+  const attempt = () => new Promise<any>((resolve, reject) => {
     const c = net.createConnection(SOCK);
     let buf = "";
     const t = setTimeout(() => { c.destroy(); reject(new Error("broker timeout")); }, timeoutMs);
@@ -28,6 +28,11 @@ function call(op: string, args: Record<string, unknown> = {}, timeoutMs = 60_000
       else reject(new Error(`${r.error?.code}: ${r.error?.message}`));
     });
     c.on("error", (e) => { clearTimeout(t); reject(e); });
+  });
+  // Retry once on ECONNREFUSED — broker may be restarting.
+  return attempt().catch((e) => {
+    if ((e as NodeJS.ErrnoException).code === "ECONNREFUSED") return new Promise((res, rej) => setTimeout(() => attempt().then(res).catch(rej), 2000));
+    throw e;
   });
 }
 
@@ -156,6 +161,19 @@ export default function (pi: any) {
       return { systemPrompt: sp, message: { customType: "redcell-checkpoint", content: cp, display: true } };
     } catch { return { systemPrompt: sp }; }
   });
+
+  // ----- keepalive: ping the broker every 5 min so idle Pi sessions don't time out -----
+  {
+    let keepalive: ReturnType<typeof setInterval> | null = null;
+    pi.on("session_start", () => {
+      if (keepalive) return;
+      keepalive = setInterval(async () => {
+        if (stopped) { if (keepalive) clearInterval(keepalive); return; }
+        try { await call("ping", {}); } catch { /* broker down; connectPush will retry */ }
+      }, 5 * 60_000);
+    });
+    pi.on("session_shutdown", () => { if (keepalive) clearInterval(keepalive); });
+  }
 
   // ----- scribe: real-time event digest (every 60 s, only if new events exist) -----
   if (cls === "scribe") {

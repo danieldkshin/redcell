@@ -90,6 +90,10 @@ if (dry) {
 const p = panes();
 for (const need of ["broker-log", "control", "operator", ...Object.keys(MODELS)]) if (!p[need]) throw new Error(`Herdr pane "${need}" not found in ${wsName}`);
 const run = (label: string, cmd: string) => { execFileSync("herdr", ["pane", "run", p[label], cmd]); };
+// Kill any stale Pi processes from a previous run before starting new ones.
+// herdr pane run does not kill old Pi processes — they stay alive and intercept the new command.
+{ const r = spawnSync("pgrep", ["-f", runDir], { encoding: "utf8" }); for (const pid of (r.stdout ?? "").trim().split("\n").filter(Boolean)) { try { process.kill(Number(pid), "SIGTERM"); } catch { /* already gone */ } } }
+await Bun.sleep(500); // let them exit before starting new ones
 run("broker-log", brokerCmd);
 const sock = path.join(runDir, "broker.sock");
 for (let i = 0; i < 50 && !fs.existsSync(sock); i++) await Bun.sleep(200);

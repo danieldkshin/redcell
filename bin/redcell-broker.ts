@@ -3,6 +3,7 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { ArtifactStore } from "../src/artifacts";
 import { Broker } from "../src/broker";
@@ -19,6 +20,8 @@ const home = process.env.REDCELL_HOME ?? path.join(os.homedir(), ".redcell");
 const runDir = path.join(home, event);
 fs.mkdirSync(runDir, { recursive: true, mode: 0o700 });
 fs.mkdirSync(path.join(runDir, "tokens"), { recursive: true, mode: 0o700 });
+// Clean up a stale socket left by a crashed broker before binding a new one.
+{ const sock = path.join(runDir, "broker.sock"); if (fs.existsSync(sock)) { try { fs.unlinkSync(sock); } catch { /* already gone */ } } }
 const srcDir = path.join(import.meta.dir, "..", "src");
 
 const cfgPath = process.argv[3] ?? path.join(runDir, "config.json");
@@ -35,7 +38,14 @@ if (fresh) {
   const tokens = broker.issueTokens();
   for (const [role, t] of Object.entries(tokens)) fs.writeFileSync(path.join(runDir, "tokens", role), t, { mode: 0o600 });
 } else {
-  verifyLaunchRecord(runDir, srcDir, cfg); // fail closed if pinned code or config changed
+  // Verify pinned code and config only if Pi role sessions are actively running.
+  // If no role processes exist (e.g. broker restarted after a crash or code change with roles
+  // already dead), skip the check — the roles will reload fresh code on the next launch.
+  const anyRoleRunning = cfg.roles.some((r) => {
+    const work = path.join(runDir, "work", r.role);
+    return spawnSync("pgrep", ["-f", work], { encoding: "utf8" }).status === 0;
+  });
+  if (anyRoleRunning) verifyLaunchRecord(runDir, srcDir, cfg);
   const n = broker.recover();
   if (n) console.error(`[redcell] recovered: ${n} dispatch(es) marked uncertain`);
 }

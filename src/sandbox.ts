@@ -63,7 +63,7 @@ const TARGET_SCRIPT = [
 ].join("\n");
 
 /** Dummy target for the hard-gate tests: a web app on the internal net, and a decoy outside the allowlist on the default network. */
-export function dummyUp(event: string, image = DEFAULT_IMAGE): { decoyIp: string } {
+export function dummyUp(event: string, image = "alpine:3"): { decoyIp: string } {
   dk(["rm", "-f", `redcell-${event}-target`, `redcell-${event}-decoy`], { ok: true });
   dk(["run", "-d", "--name", `redcell-${event}-target`, "--label", `redcell=${event}`, "--network", netName(event), "--network-alias", "target",
     image, "sh", "-c", TARGET_SCRIPT]);
