@@ -34,7 +34,7 @@ export function defaultConfig(event: string): Config {
     event,
     roles: DEFAULT_ROLES,
     leaseMs: 20 * 60_000,
-    captainSilenceMs: 5 * 60_000,
+    captainSilenceMs: 60 * 60_000,
     approvalTtlMs: 10 * 60_000,
     validatorTimeoutMs: 60_000,
     commandDefaultMs: 5 * 60_000,
