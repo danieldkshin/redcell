@@ -83,7 +83,7 @@ export default function (pi: any) {
     simple("redcell_abandon", "Abandon a task and release its lease.", Type.Object({ task_id: S("task id"), reason: S("why") }), async (p) => json(await call("abandon_task", p)));
   }
   if (cls !== "scribe") {
-    simple("redcell_validate", "Run a core validator on a finding's evidence artifact. Only a pass makes a finding verified. validator: output_match {artifact, pattern, mode?}, file_hash {artifact, sha256}, http_response_match {artifact, status?, header?, body_contains?}, submission_result {artifact}.", Type.Object({ finding_id: Type.Number(), validator: S("validator name"), params: Type.Object({}, { additionalProperties: true }) }), async (p) => json(await call("validate", p)));
+    simple("redcell_validate", "Run a core validator on a finding's evidence artifact. Only a pass makes a finding verified. validator: output_match {artifact, pattern, mode?: 'substring' (default, literal text) or 'regex'}, file_hash {artifact, sha256}, http_response_match {artifact, status?, header?, body_contains?}, submission_result {artifact}.", Type.Object({ finding_id: Type.Number(), validator: S("validator name"), params: Type.Object({}, { additionalProperties: true, description: "validator params; artifact must be one of the finding's evidence hashes" }) }), async (p) => json(await call("validate", p)));
   }
   if (cls === "specialist") {
     add({

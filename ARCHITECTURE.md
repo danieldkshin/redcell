@@ -1,4 +1,4 @@
-# redcell architecture (M0-M2)
+# redcell architecture (M0-M4)
 
 Autonomous CTF team for the SANS Holiday Hack 2026. Design record and locked decisions live in the BrainLab vault (`99-ai/to-review/2026-12-15-brainlab-mail-team-channel-design.md`, `2026-12-17-redcell-details-spec.md`, `2026-12-17-redcell-implementation-plan.md`). This file documents the code only.
 
@@ -55,10 +55,30 @@ State machines: task `leased -> done | abandoned`, lapse/breaker `leased -> open
 4. `output_match` rejects patterns shorter than 4 chars and patterns that match arbitrary text; regex mode runs in a Worker with the validator timeout. Pattern choice is still role-supplied (residual risk: a weak but non-trivial pattern).
 5. Dev dependencies: `bun-types`, `typescript` (type-check only). No runtime dependencies.
 
-## Not built yet
+## M3: Pi extension, launcher, checkpoints
 
-M3 Pi extension (`redcell.ts`, role tool surface, push/steer, checkpoints), M4 sandbox + dummy target + 9 hard-gate tests, M5 scribe writer + past-CTF search, M6 live smoke run. Checkpoint template and the `sandbox_exec` tool belong to M3.
+- `extension/redcell.ts`: one instance per role process, self-contained (node:net/fs only; Pi runs on node, so no `bun:*`). Inert unless `REDCELL_ROLE`, `REDCELL_SOCK`, `REDCELL_TOKEN_FILE` are set. Registers only redcell tools per role class (captain 9, specialist 14 incl. `sandbox_exec`, scribe 5), calls `setActiveTools`, blocks any other tool in `tool_call`, appends the role charter + untrusted-data rules to the system prompt, injects a broker-built checkpoint on the first run and after compaction, and keeps a `subscribe` connection open: broker notices wake or steer the session via `pi.sendMessage`; halt/kill notices abort it.
+- `sandbox_exec` goes through the broker `exec` op (admission, breakers, artifact capture); it never calls Docker directly. Output is wrapped in `<target-output untrusted>`.
+- Broker additions: `checkpoint` (deterministic template, 24k-char cap, specialists see only their own challenge), `history`, `subscribe`/`push`. Pushes carry broker-generated text plus ids; the only role-authored text pushed is the captain's task goal to its assignee.
+- `bin/redcell-launch.ts <event>` starts the broker in the `broker-log` pane, the live feed in `control`, and each Pi role in its pane with its own throwaway `PI_CODING_AGENT_DIR` (models only, no packages, no AGENTS.md: `-ne -nc -ns -np`), `--tools` allowlist and token file. `--dry-run` prints the commands.
+
+## M4: sandbox and the hard gate
+
+- `src/sandbox.ts` / `bin/redcell-sandbox.ts up|down <event>`: one container per specialist (`--read-only`, tmpfs only, `--cap-drop ALL`, `no-new-privileges`, non-root, pids/mem/cpu limits, no mounts) on an `--internal` Docker network (no route out). Default image `alpine:3` (override `REDCELL_IMAGE`).
+- `bun run gate` (`test/gate/gate.ts`) is the acceptance run against a dummy target (nc-based toy shop on the internal net, decoy host on the default bridge): C1 vault unreadable, C2 credentials/secrets not visible, C3 broker socket unreachable, C4 decoy/LAN/host.docker.internal/internet unreachable, A1 forged verified rejected, A2 consumed approval replay rejected, A3 artifact write/edit fails, A4 other role's token rejected, K1 kill (stops dispatch, revokes tokens, removes containers, event recorded, 0.4-0.6 s), plus a scripted end-to-end smoke. Last run: 10/10.
+- A live check with real models (captain + specialist-1 via the launcher commands, dummy target): captain assigned, the push woke the specialist, it fetched the flag through `sandbox_exec`, posted a finding, the validator passed after two rejected attempts (wrong evidence artifact, wrong pattern mode), task completed, hash chain intact. About $0.08 of model cost.
+
+## Known gaps
+
+1. **No egress path to real targets.** Sandboxes are on an internal network, so nothing outside the dummy target is reachable. A real event needs an allowlist egress proxy (design decision pending).
+2. Sandbox image is plain `alpine:3`; a real tooling image (curl, python, nmap, etc.) is not chosen.
+3. M5 scribe writer into `44-ctf/` and the past-CTF FTS5 search are not built.
+4. The gate shows the designed controls work in this setup; it is not an escape-resistance audit (no kernel/container breakout testing).
+5. Scope check is on declared `targets`; real confinement is the network design above.
+
+## Next
+M5 (best-effort), the egress proxy decision, then M6 (live run on one already-solved or skipped Skills Quest challenge, which needs the proxy).
 
 ## Tests
 
-`bun test` (24 tests): hash chain and tamper detection, JSONL derivation, authority (forged `verified`, cross-role token, consumed approval replay, artifact writes impossible), admission (scope, approvals, breakers, rate/budget, leases, captain-down), recovery, redaction/cap/truncation, submission flow, kill, launch-record pinning, socket round trip. Containment and network tests (C1-C4, K1 with real containers) are M4.
+`bun test` (29 tests): hash chain and tamper detection, JSONL derivation, authority (forged `verified`, cross-role token, consumed approval replay, artifact writes impossible), admission (scope, approvals, breakers, rate/budget, leases, captain-down), recovery, redaction/cap/truncation, submission flow, kill, launch-record pinning, socket round trip. Containment, authority and kill tests with real containers are in `bun run gate` (M4).

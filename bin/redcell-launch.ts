@@ -65,7 +65,7 @@ if (dry) {
 
 const p = panes();
 for (const need of ["broker-log", "control", ...Object.keys(MODELS)]) if (!p[need]) throw new Error(`Herdr pane "${need}" not found in ${wsName}`);
-const run = (label: string, cmd: string) => herdr(["pane", "run", p[label], cmd]);
+const run = (label: string, cmd: string) => { execFileSync("herdr", ["pane", "run", p[label], cmd]); };
 run("broker-log", brokerCmd);
 const sock = path.join(runDir, "broker.sock");
 for (let i = 0; i < 50 && !fs.existsSync(sock); i++) await Bun.sleep(200);
