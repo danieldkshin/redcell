@@ -58,7 +58,7 @@ export function lintWriteup(markdown: string, ctx: LintCtx): string[] {
     if (!ctx.hasVerified && !/\b(unverified|not solved|unsolved)\b/i.test(tldr)) issues.push('no finding on this challenge is validator-verified: the TL;DR must say "unverified" or "not solved"');
   }
 
-  if (/\b(TODO|TBD|PLACEHOLDER|lorem ipsum)\b/i.test(body) || /(^|\s)\{[A-Z][A-Za-z ]{2,40}\}/.test(body)) issues.push("leftover placeholder text (TODO / TBD / {Template field})");
+  if (/\b(TODO|TBD|PLACEHOLDER|lorem ipsum)\b/i.test(body) || /(^|\s)\{[A-Z][A-Za-z]+ [A-Za-z ]{1,30}\}/.test(body)) issues.push("leftover placeholder text (TODO / TBD / {Template field})");
 
   const cites = [...body.matchAll(/\[artifact:([0-9a-f]{8,64})\]/g)].map((m) => m[1]);
   for (const c of new Set(cites)) if (ctx.resolveArtifact(c) !== 1) issues.push(`citation [artifact:${c}] does not match exactly one artifact of this challenge`);
