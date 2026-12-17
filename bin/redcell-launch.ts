@@ -4,7 +4,9 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
+import { sandboxUp, proxyUp, sandboxDown, DEFAULT_IMAGE } from "../src/sandbox";
+import type { Destination } from "../src/proxy";
 
 const args = process.argv.slice(2);
 const event = args.find((a) => !a.startsWith("--"));
@@ -92,6 +94,28 @@ run("broker-log", brokerCmd);
 const sock = path.join(runDir, "broker.sock");
 for (let i = 0; i < 50 && !fs.existsSync(sock); i++) await Bun.sleep(200);
 if (!fs.existsSync(sock)) throw new Error("broker did not come up; check the broker-log pane");
+
+// Start sandboxes + proxy before Pi sessions so specialists never hit "No such container".
+{
+  const cfgFile = path.join(runDir, "config.json");
+  const cfg = fs.existsSync(cfgFile) ? JSON.parse(fs.readFileSync(cfgFile, "utf8")) : {};
+  const allowlist: Destination[] = Array.isArray(cfg.allowlist) ? cfg.allowlist : [];
+  sandboxDown(event); // clean up any stale containers from a previous run
+  if (allowlist.length) {
+    proxyUp(event, allowlist);
+    sandboxUp(event, ["specialist-1", "specialist-2"], DEFAULT_IMAGE, true);
+  } else {
+    sandboxUp(event, ["specialist-1", "specialist-2"], DEFAULT_IMAGE, false);
+  }
+  // Wait until both specialist containers are running (up to 15 s).
+  for (let i = 0; i < 30; i++) {
+    const r = spawnSync("docker", ["ps", "-q", "--filter", `label=redcell=${event}`, "--filter", "name=specialist", "--filter", "status=running"], { encoding: "utf8" });
+    if ((r.stdout ?? "").trim().split("\n").filter(Boolean).length >= 2) break;
+    await Bun.sleep(500);
+  }
+  console.log("sandboxes ready");
+}
+
 run("control", feedCmd);
 run("operator", operatorCmd);
 for (const r of Object.keys(MODELS)) run(r, roleCommand(r));

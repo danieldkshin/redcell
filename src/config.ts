@@ -39,7 +39,7 @@ export function defaultConfig(event: string): Config {
     validatorTimeoutMs: 60_000,
     commandDefaultMs: 5 * 60_000,
     commandMaxMs: 30 * 60_000,
-    attemptCap: 12,
+    attemptCap: 50,
     repeatCap: 3,
     roleRatePerMin: 30,
     budgetMsgsPerHour: 200,
