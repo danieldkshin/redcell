@@ -447,7 +447,12 @@ export class Broker {
 
   // ---------- admission: exec ----------
   private inScope(targets: string[]): boolean {
-    const allow = new Set(this.d.config.allowlist.map((x) => x.toLowerCase()));
+    // allowlist entries can be plain hostname strings OR Destination objects {host, port}.
+    const allow = new Set(
+      this.d.config.allowlist.map((x: any) =>
+        (typeof x === "string" ? x : x?.host ?? "").toLowerCase()
+      )
+    );
     return targets.every((t) => allow.has(t.toLowerCase()));
   }
 

@@ -103,10 +103,11 @@ if (dry) {
 const p = panes();
 for (const need of ["broker-log", "control", "operator", ...Object.keys(MODELS)]) if (!p[need]) throw new Error(`Herdr pane "${need}" not found in ${wsName}`);
 const run = (label: string, cmd: string) => { execFileSync("herdr", ["pane", "run", p[label], cmd]); };
-// Kill ALL redcell Pi processes across all runs — any Pi session with REDCELL_ROLE set.
-// pgrep -f REDCELL_ROLE catches sessions from archived runs, old run dirs, etc.
+// Kill ALL redcell Pi processes across all runs — any Pi session that loaded the redcell extension.
+// pgrep -f redcell.ts is reliable: it matches the -e extension path in every launched role.
+// pgrep -f REDCELL_ROLE= is NOT reliable: env vars don't appear in argv after shell exec.
 {
-  const r = spawnSync("pgrep", ["-f", "REDCELL_ROLE="], { encoding: "utf8" });
+  const r = spawnSync("pgrep", ["-f", "redcell.ts"], { encoding: "utf8" });
   for (const pid of (r.stdout ?? "").trim().split("\n").filter(Boolean)) {
     try { process.kill(Number(pid), "SIGTERM"); } catch { /* already gone */ }
   }
