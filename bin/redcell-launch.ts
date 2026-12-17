@@ -103,14 +103,21 @@ if (dry) {
 const p = panes();
 for (const need of ["broker-log", "control", "operator", ...Object.keys(MODELS)]) if (!p[need]) throw new Error(`Herdr pane "${need}" not found in ${wsName}`);
 const run = (label: string, cmd: string) => { execFileSync("herdr", ["pane", "run", p[label], cmd]); };
-// Kill ALL redcell Pi processes across all runs — any Pi session that loaded the redcell extension.
-// pgrep -f redcell.ts is reliable: it matches the -e extension path in every launched role.
-// pgrep -f REDCELL_ROLE= is NOT reliable: env vars don't appear in argv after shell exec.
+// Kill ALL redcell Pi processes across all runs.
+// Pi shows as just 'pi' in ps with no visible args — pgrep -f patterns don't work.
+// Use lsof -c pi -d cwd to find all Pi processes whose cwd is under ~/.redcell/,
+// which covers every role session regardless of which run dir they belong to.
 {
-  const r = spawnSync("pgrep", ["-f", "redcell.ts"], { encoding: "utf8" });
-  for (const pid of (r.stdout ?? "").trim().split("\n").filter(Boolean)) {
-    try { process.kill(Number(pid), "SIGTERM"); } catch { /* already gone */ }
+  const lsofOut = spawnSync("lsof", ["-c", "pi", "-d", "cwd"], { encoding: "utf8" }).stdout ?? "";
+  const pids = new Set<number>();
+  for (const line of lsofOut.split("\n")) {
+    if (line.includes(".redcell/")) {
+      const pid = Number(line.trim().split(/\s+/)[1]);
+      if (pid > 0) pids.add(pid);
+    }
   }
+  for (const pid of pids) { try { process.kill(pid, "SIGTERM"); } catch { /* already gone */ } }
+  if (pids.size > 0) await Bun.sleep(300); // give them a moment to exit
   // Also kill any stale broker processes from previous runs.
   const b = spawnSync("pgrep", ["-f", "redcell-broker.ts"], { encoding: "utf8" });
   for (const pid of (b.stdout ?? "").trim().split("\n").filter(Boolean)) {
