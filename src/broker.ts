@@ -2,6 +2,8 @@ import { randomBytes } from "node:crypto";
 import * as fs from "node:fs";
 import { ArtifactStore, CapReached } from "./artifacts";
 import { buildCheckpoint, buildHistory } from "./checkpoint";
+import type { Recall } from "./recall";
+import { WriteupError, writeWriteup } from "./writeup";
 import type { Config } from "./config";
 import { canonical, sha256 } from "./hash";
 import { checkBody, KINDS, NEEDS_LEASE, ROLE_KINDS, roleClass } from "./kinds";
@@ -22,6 +24,7 @@ export interface BrokerDeps {
   now?: () => number;
   /** If this file exists the team is killed (out-of-band kill when the broker is unreachable). */
   killFile?: string;
+  recall?: Recall;
 }
 
 export class Broker {
@@ -159,6 +162,8 @@ export class Broker {
       case "status": return this.roleStatus(id);
       case "checkpoint": return this.checkpoint(id, args);
       case "history": return this.history(id, args);
+      case "recall": return this.recall(id, args);
+      case "write_writeup": return this.writeWriteupOp(id, args);
       default: throw new BrokerError("bad_op", `unknown op ${op}`);
     }
   }
@@ -174,6 +179,34 @@ export class Broker {
     if (cls === "specialist") challenge = this.leaseFor(id).challenge; // own challenge only
     if (!challenge) throw new BrokerError("bad_args", "challenge required");
     return buildHistory(this.d.store, challenge, Number(args.from_seq ?? 0), Number(args.limit ?? 100));
+  }
+
+  private recall(id: Identity, args: { query?: string; k?: number }) {
+    if (!this.d.recall) throw new BrokerError("no_recall", "recall index is not configured");
+    const hits = this.d.recall.search(String(args.query ?? ""), Number(args.k ?? 5));
+    this.d.store.tx(() => this.emit(id, "none", "note", { text: `recall query: ${String(args.query ?? "").slice(0, 120)} (${hits.length} hits)` }));
+    return { hits };
+  }
+
+  /** Scribe only. Content is a draft; the broker stamps status, verified flag and provenance. */
+  private writeWriteupOp(id: Identity, args: { challenge?: string; markdown?: string }) {
+    if (roleClass(id.role) !== "scribe") throw new BrokerError("forbidden", "only the scribe writes writeups");
+    const challenge = String(args.challenge ?? "");
+    if (!challenge || typeof args.markdown !== "string") throw new BrokerError("bad_args", "challenge and markdown required");
+    const known = this.q("SELECT 1 FROM events WHERE challenge=? LIMIT 1", challenge);
+    if (!known) throw new BrokerError("bad_ref", "unknown challenge");
+    const verified = !!this.q("SELECT 1 FROM findings WHERE challenge=? AND state='verified' LIMIT 1", challenge);
+    const rows = this.d.store.events().filter((e) => e.challenge === challenge);
+    const jsonl = rows.map((e) => JSON.stringify({ seq: e.seq, ts: e.ts, role: e.role, kind: e.kind, body: JSON.parse(e.body) })).join("\n") + "\n";
+    try {
+      const r = writeWriteup({ ctfDir: this.d.config.ctfDir, event: this.d.config.event, challenge, markdown: args.markdown, secrets: this.d.config.secrets, verified, now: new Date(this.now()), eventsJsonl: jsonl });
+      this.d.store.tx(() => this.emit(BROKER, challenge, "state_change", { what: "writeup_written", detail: `${r.path}${r.versioned ? " (previous kept at " + r.versioned + ")" : ""}` }));
+      this.d.recall?.reindex();
+      return { ...r, verified, status: "auto-draft" };
+    } catch (e: any) {
+      if (e instanceof WriteupError) throw new BrokerError(e.code, e.message);
+      throw e;
+    }
   }
 
   private roleStatus(id: Identity) {
@@ -342,7 +375,16 @@ export class Broker {
       if (n >= 2) this.emit(BROKER, t.challenge, "escalate", { task_id: t.task_id, reason: `second breaker trip (${breaker})` });
       return n;
     });
-    this.push(["captain"], "breaker", `Breaker "${breaker}" tripped on ${t.task_id} (trip ${trips}). The task is back with you: change approach or abandon it.`);
+    let hintNote = "";
+    try {
+      const goal = (this.q<{ goal: string }>("SELECT goal FROM tasks WHERE task_id=?", t.task_id))?.goal ?? "";
+      const hits = this.d.recall?.search(`${goal} ${t.challenge}`, 3) ?? [];
+      if (hits.length) {
+        this.d.store.setMeta(`hints:${t.task_id}`, JSON.stringify(hits));
+        hintNote = ` Past-CTF hints (not evidence) were attached to your checkpoint: ${hits.map((h) => h.challenge).join("; ")}.`;
+      }
+    } catch { /* recall is optional */ }
+    this.push(["captain"], "breaker", `Breaker "${breaker}" tripped on ${t.task_id} (trip ${trips}). The task is back with you: change approach or abandon it.${hintNote}`);
     if (trips >= 2) this.d.notifier.notify("redcell escalation", `task ${t.task_id}: repeated breaker trips (${breaker})`);
     throw new BrokerError("breaker_tripped", `${breaker}: ${detail}. Task returned to the captain.`);
   }

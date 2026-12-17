@@ -10,6 +10,7 @@ import { defaultConfig, mergeConfig } from "../src/config";
 import { ConsoleNotifier, DockerExecutor } from "../src/docker";
 import { verifyLaunchRecord, writeLaunchRecord } from "../src/launch";
 import { startServers } from "../src/server";
+import { Recall } from "../src/recall";
 import { Store } from "../src/store";
 
 const event = process.argv[2];
@@ -24,7 +25,9 @@ const cfgPath = process.argv[3] ?? path.join(runDir, "config.json");
 const cfg = mergeConfig(defaultConfig(event), fs.existsSync(cfgPath) ? JSON.parse(fs.readFileSync(cfgPath, "utf8")) : {});
 const store = new Store(path.join(runDir, "redcell.db"), Date.now, path.join(runDir, "events.jsonl"));
 const artifacts = new ArtifactStore(path.join(runDir, "artifacts"), store, () => cfg.secrets, cfg.artifactCapBytes);
-const broker = new Broker({ store, artifacts, config: cfg, executor: new DockerExecutor(event), notifier: new ConsoleNotifier(), killFile: path.join(runDir, "KILL") });
+const recall = new Recall(cfg.ctfDir, path.join(runDir, "recall.db"));
+try { const r = recall.reindex(); console.error(`[redcell] recall index: ${r.indexed} writeups indexed, ${r.skipped} skipped`); } catch (e: any) { console.error("[redcell] recall index unavailable:", e?.message ?? e); }
+const broker = new Broker({ store, artifacts, config: cfg, executor: new DockerExecutor(event), notifier: new ConsoleNotifier(), killFile: path.join(runDir, "KILL"), recall });
 
 const fresh = !fs.existsSync(path.join(runDir, "launch.json"));
 if (fresh) {

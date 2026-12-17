@@ -54,6 +54,15 @@ export function buildCheckpoint(store: Store, role: string, now: number, opts: {
   if (recent.length === 0) lines.push("(none)");
   for (const e of recent) lines.push(`- seq ${e.seq} ${e.role} ${e.kind}: ${summarize(JSON.parse(e.body))}`);
 
+  if (cls === "captain") {
+    const hintLines: string[] = [];
+    for (const t of tasks) {
+      const h = store.getMeta(`hints:${t.task_id}`);
+      if (!h || t.state === "done" || t.state === "abandoned") continue;
+      for (const x of JSON.parse(h) as any[]) hintLines.push(`- for ${t.task_id}: [${x.provenance}] ${x.event}/${x.challenge} (${x.path}): ${clip(String(x.snippet).replace(/\s+/g, " "), 220)}`);
+    }
+    if (hintLines.length) { lines.push("## Past-CTF hints from 44-ctf (HINTS, not evidence; verify before relying)"); lines.push(...hintLines); }
+  }
   lines.push("## Retrieval");
   lines.push("Use redcell_history for full per-challenge history and redcell_artifact(hash) for saved output. Anything cut here is retrievable; omissions are marked.");
 

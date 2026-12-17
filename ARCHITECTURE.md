@@ -1,4 +1,4 @@
-# redcell architecture (M0-M4)
+# redcell architecture (M0-M5)
 
 Autonomous CTF team for the SANS Holiday Hack 2026. Design record and locked decisions live in the BrainLab vault (`99-ai/to-review/2026-12-15-brainlab-mail-team-channel-design.md`, `2026-12-17-redcell-details-spec.md`, `2026-12-17-redcell-implementation-plan.md`). This file documents the code only.
 
@@ -68,17 +68,23 @@ State machines: task `leased -> done | abandoned`, lapse/breaker `leased -> open
 - `bun run gate` (`test/gate/gate.ts`) is the acceptance run against a dummy target (nc-based toy shop on the internal net, decoy host on the default bridge): C1 vault unreadable, C2 credentials/secrets not visible, C3 broker socket unreachable, C4 decoy/LAN/host.docker.internal/internet unreachable, A1 forged verified rejected, A2 consumed approval replay rejected, A3 artifact write/edit fails, A4 other role's token rejected, K1 kill (stops dispatch, revokes tokens, removes containers, event recorded, 0.4-0.6 s), plus a scripted end-to-end smoke. Last run: 10/10.
 - A live check with real models (captain + specialist-1 via the launcher commands, dummy target): captain assigned, the push woke the specialist, it fetched the flag through `sandbox_exec`, posted a finding, the validator passed after two rejected attempts (wrong evidence artifact, wrong pattern mode), task completed, hash chain intact. About $0.08 of model cost.
 
+## M5: scribe writer and past-CTF recall
+
+- `src/writeup.ts`: the only vault write. Scribe-only `write_writeup` op writes `44-ctf/<event>/<challenge>/writeup.md` (slugged names, realpath containment check, markdown only, 80 KB cap). The broker stamps `author: ai`, `status: auto-draft`, `verified` (computed from the DB: any verified finding on the challenge) and provenance, discards any frontmatter the scribe supplied, scrubs our own secrets (exact match), writes a redacted per-challenge `events.jsonl` next to it, keeps prior drafts under `_versions/`, and refuses to overwrite a file whose status is not `auto-draft` (Daniel's reviewed files are protected).
+- `src/recall.ts`: read-only FTS5 index over `44-ctf/` only (skips `_`-prefixed folders). Indexed: `seeded` with `flag_recorded: true`, `reviewed`, and `auto-draft` with `verified: true`. Every hit carries provenance and a "hint, not evidence" note. Roles search with `recall`; when a loop breaker trips, the top 3 matches for the task goal are stored and shown in the captain's checkpoint under "Past-CTF hints". Against the real vault: 41 indexed, 2 skipped.
+- Config `ctfDir` defaults to `/Users/I513072/Documents/BrainLab/44-ctf`; tests use temp dirs.
+
 ## Known gaps
 
 1. **No egress path to real targets.** Sandboxes are on an internal network, so nothing outside the dummy target is reachable. A real event needs an allowlist egress proxy (design decision pending).
 2. Sandbox image is plain `alpine:3`; a real tooling image (curl, python, nmap, etc.) is not chosen.
-3. M5 scribe writer into `44-ctf/` and the past-CTF FTS5 search are not built.
+3. M5 is covered by unit tests only; the scribe writer has not been exercised by a live model yet.
 4. The gate shows the designed controls work in this setup; it is not an escape-resistance audit (no kernel/container breakout testing).
 5. Scope check is on declared `targets`; real confinement is the network design above.
 
 ## Next
-M5 (best-effort), the egress proxy decision, then M6 (live run on one already-solved or skipped Skills Quest challenge, which needs the proxy).
+The egress proxy decision (deferred by Daniel until the smoke run), then M6: a live run on one already-solved or skipped Skills Quest challenge.
 
 ## Tests
 
-`bun test` (29 tests): hash chain and tamper detection, JSONL derivation, authority (forged `verified`, cross-role token, consumed approval replay, artifact writes impossible), admission (scope, approvals, breakers, rate/budget, leases, captain-down), recovery, redaction/cap/truncation, submission flow, kill, launch-record pinning, socket round trip. Containment, authority and kill tests with real containers are in `bun run gate` (M4).
+`bun test` (33 tests): hash chain and tamper detection, JSONL derivation, authority (forged `verified`, cross-role token, consumed approval replay, artifact writes impossible), admission (scope, approvals, breakers, rate/budget, leases, captain-down), recovery, redaction/cap/truncation, submission flow, kill, launch-record pinning, socket round trip. Containment, authority and kill tests with real containers are in `bun run gate` (M4).
