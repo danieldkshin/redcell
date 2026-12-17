@@ -1,0 +1,2 @@
+# redcell
+Local-only project. See `ARCHITECTURE.md`. Run tests: `bun test`. Start a broker: `bun bin/redcell-broker.ts <event>`. Kill: `bun bin/redcell-kill.ts <event>`.

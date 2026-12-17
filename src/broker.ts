@@ -1,0 +1,515 @@
+import { randomBytes } from "node:crypto";
+import * as fs from "node:fs";
+import { ArtifactStore, CapReached } from "./artifacts";
+import type { Config } from "./config";
+import { canonical, sha256 } from "./hash";
+import { checkBody, KINDS, NEEDS_LEASE, ROLE_KINDS, roleClass } from "./kinds";
+import type { Store } from "./store";
+import { BrokerError, type Executor, type Notifier, type Submitter } from "./types";
+import { runValidator, VALIDATOR_NAMES } from "./validators";
+
+interface Identity { role: string; model: string }
+const BROKER: Identity = { role: "broker", model: "broker" };
+
+export interface BrokerDeps {
+  store: Store;
+  artifacts: ArtifactStore;
+  config: Config;
+  executor: Executor;
+  notifier: Notifier;
+  submitter?: Submitter;
+  now?: () => number;
+  /** If this file exists the team is killed (out-of-band kill when the broker is unreachable). */
+  killFile?: string;
+}
+
+export class Broker {
+  private tokens = new Map<string, Identity>(); // sha256(token) -> identity
+  private now: () => number;
+  private captainDown = false;
+  private captainLastSeen: number;
+  private startedAt: number;
+
+  constructor(private d: BrokerDeps) {
+    this.now = d.now ?? d.store.now;
+    this.startedAt = Number(d.store.getMeta("started_at") ?? this.now());
+    if (!d.store.getMeta("started_at")) d.store.setMeta("started_at", String(this.startedAt));
+    this.captainLastSeen = this.now();
+    const saved = d.store.getMeta("token_hashes");
+    if (saved && d.store.getMeta("revoked") !== "1") {
+      for (const [h, id] of Object.entries(JSON.parse(saved) as Record<string, Identity>)) this.tokens.set(h, id);
+    }
+  }
+
+  // ---------- identity ----------
+  /** Issue fresh per-role tokens. Plaintext is returned once to the launcher; only hashes persist. */
+  issueTokens(): Record<string, string> {
+    const out: Record<string, string> = {};
+    const hashes: Record<string, Identity> = {};
+    this.tokens.clear();
+    for (const r of this.d.config.roles) {
+      const t = randomBytes(24).toString("hex");
+      out[r.role] = t;
+      hashes[sha256(t)] = { role: r.role, model: r.model };
+      this.tokens.set(sha256(t), { role: r.role, model: r.model });
+    }
+    this.d.store.setMeta("token_hashes", JSON.stringify(hashes));
+    this.d.store.setMeta("revoked", "0");
+    return out;
+  }
+  private auth(token: unknown): Identity {
+    if (typeof token !== "string") throw new BrokerError("unauthorized", "missing token");
+    const id = this.tokens.get(sha256(token));
+    if (!id) throw new BrokerError("unauthorized", "bad token");
+    return id;
+  }
+
+  // ---------- state helpers ----------
+  isHalted(): boolean { return this.d.store.getMeta("halted") === "1"; }
+  private emit(id: Identity, challenge: string, kind: string, body: Record<string, unknown>): number {
+    const err = checkBody(kind, body);
+    if (err) throw new BrokerError("bad_event", `${kind}: ${err}`);
+    return this.d.store.append({ role: id.role, model: id.model, challenge, kind, body });
+  }
+  private q<T>(sql: string, ...p: any[]): T | null { return this.d.store.db.query(sql).get(...p) as T | null; }
+  private all<T>(sql: string, ...p: any[]): T[] { return this.d.store.db.query(sql).all(...p) as T[]; }
+  private run(sql: string, ...p: any[]): void { this.d.store.db.query(sql).run(...p); }
+  private nextId(prefix: string): string {
+    const n = Number(this.d.store.getMeta("counter_" + prefix) ?? 0) + 1;
+    this.d.store.setMeta("counter_" + prefix, String(n));
+    return `${prefix}${n}`;
+  }
+
+  halt(reason: string): void {
+    if (this.isHalted()) return;
+    this.d.store.tx(() => {
+      this.d.store.setMeta("halted", "1");
+      this.emit(BROKER, "none", "halt", { reason });
+    });
+    this.d.notifier.notify("redcell halted", reason);
+  }
+
+  // ---------- gate in front of every role request ----------
+  private gate(token: unknown): Identity {
+    if (this.d.killFile && fs.existsSync(this.d.killFile) && this.d.store.getMeta("killed") !== "1") {
+      this.d.store.tx(() => { this.d.store.setMeta("halted", "1"); this.d.store.setMeta("killed", "1"); this.d.store.setMeta("revoked", "1"); this.tokens.clear(); this.d.store.setMeta("token_hashes", "{}"); this.emit(BROKER, "none", "kill", { by: "kill-file" }); });
+    }
+    if (this.isHalted()) throw new BrokerError("halted", "team is halted");
+    const id = this.auth(token);
+    const now = this.now();
+    // wall-clock budget
+    if (now - this.startedAt >= this.d.config.budgetWallMs) { this.halt("wall-clock budget exhausted"); throw new BrokerError("halted", "budget exhausted"); }
+    // rate and hourly budget
+    this.run("DELETE FROM msg_log WHERE ts < ?", now - 3_600_000);
+    const perMin = (this.q<{ n: number }>("SELECT COUNT(*) AS n FROM msg_log WHERE role=? AND ts >= ?", id.role, now - 60_000))!.n;
+    if (perMin >= this.d.config.roleRatePerMin) throw new BrokerError("rate_limited", `role rate cap ${this.d.config.roleRatePerMin}/min`);
+    const perHour = (this.q<{ n: number }>("SELECT COUNT(*) AS n FROM msg_log"))!.n;
+    if (perHour >= this.d.config.budgetMsgsPerHour) { this.halt("hourly message budget exhausted"); throw new BrokerError("halted", "budget exhausted"); }
+    this.run("INSERT INTO msg_log(ts, role) VALUES(?,?)", now, id.role);
+    if (id.role === "captain") {
+      this.captainLastSeen = now;
+      if (this.captainDown) { this.captainDown = false; this.d.store.tx(() => this.emit(BROKER, "none", "state_change", { what: "captain_back" })); }
+    }
+    // any event from a lease holder renews that holder's leases
+    this.run("UPDATE leases SET expires_at=? WHERE role=? AND state='active'", now + this.d.config.leaseMs, id.role);
+    return id;
+  }
+
+  private leaseFor(id: Identity, taskId?: string): { task_id: string; challenge: string } {
+    const rows = this.all<{ task_id: string; challenge: string }>(
+      "SELECT l.task_id, t.challenge FROM leases l JOIN tasks t ON t.task_id=l.task_id WHERE l.role=? AND l.state='active'", id.role);
+    if (taskId) {
+      const r = rows.find((x) => x.task_id === taskId);
+      if (!r) throw new BrokerError("no_lease", `no active lease on ${taskId}`);
+      return r;
+    }
+    if (rows.length === 0) throw new BrokerError("no_lease", "no active lease");
+    if (rows.length > 1) throw new BrokerError("ambiguous_lease", "several leases: pass task_id");
+    return rows[0];
+  }
+
+  // ---------- role operations ----------
+  async handle(token: unknown, op: string, args: any = {}): Promise<any> {
+    const id = this.gate(token);
+    switch (op) {
+      case "ping": return { role: id.role, halted: false, captain_down: this.captainDown };
+      case "post": return this.post(id, args);
+      case "complete_task": return this.completeTask(id, args);
+      case "abandon_task": return this.abandonTask(id, args);
+      case "exec": return this.exec(id, args);
+      case "submit": return this.submit(id, args);
+      case "validate": return this.validate(id, args);
+      case "artifact.get": return this.d.artifacts.getRedacted(String(args.hash), args.limit);
+      case "status": return this.roleStatus(id);
+      default: throw new BrokerError("bad_op", `unknown op ${op}`);
+    }
+  }
+
+  private roleStatus(id: Identity) {
+    return {
+      role: id.role,
+      leases: this.all("SELECT l.task_id, l.expires_at, t.challenge, t.goal FROM leases l JOIN tasks t ON t.task_id=l.task_id WHERE l.role=? AND l.state='active'", id.role),
+      open_tasks: id.role === "captain" ? this.all("SELECT task_id, challenge, goal, state, trips FROM tasks WHERE state IN ('open','leased')") : undefined,
+    };
+  }
+
+  private post(id: Identity, args: { kind?: string; body?: any; task_id?: string }) {
+    const kind = String(args.kind);
+    if (KINDS[kind]?.broker) throw new BrokerError("forbidden_kind", `${kind} is broker-only`);
+    if (!KINDS[kind]) throw new BrokerError("bad_kind", `unknown kind ${kind}`);
+    if (!(ROLE_KINDS[roleClass(id.role)] ?? []).includes(kind)) throw new BrokerError("forbidden_kind", `${id.role} may not post ${kind}`);
+    const body = { ...(args.body ?? {}) } as Record<string, any>;
+
+    let challenge = "none";
+    let lease: { task_id: string; challenge: string } | null = null;
+    if (NEEDS_LEASE.has(kind)) { lease = this.leaseFor(id, args.task_id); challenge = lease.challenge; }
+    else if (typeof body.challenge === "string") challenge = body.challenge;
+
+    switch (kind) {
+      case "task": return this.postTask(id, body);
+      case "finding": {
+        if (!Array.isArray(body.evidence) || body.evidence.length === 0) throw new BrokerError("evidence_required", "finding needs at least one artifact hash");
+        for (const h of body.evidence) if (typeof h !== "string" || !this.d.artifacts.exists(h)) throw new BrokerError("evidence_unknown", `unknown artifact ${String(h)}`);
+        const err = checkBody(kind, body); if (err) throw new BrokerError("bad_event", err);
+        return this.d.store.tx(() => {
+          const seq = this.emit(id, challenge, kind, body);
+          this.run("INSERT INTO findings(id,challenge,state,role,claim,evidence) VALUES(?,?,?,?,?,?)", seq, challenge, "unverified", id.role, body.claim, JSON.stringify(body.evidence));
+          return { seq, finding_id: seq, state: "unverified" };
+        });
+      }
+      case "flag-candidate": {
+        if (!this.d.artifacts.exists(String(body.value_ref))) throw new BrokerError("evidence_unknown", "value_ref must be a saved artifact");
+        return this.d.store.tx(() => ({ seq: this.emit(id, challenge, kind, body) }));
+      }
+      case "approval-request": return this.postApproval(id, challenge, lease!.task_id, body);
+      case "decision": return this.postDecision(id, body);
+      default: {
+        const err = checkBody(kind, body); if (err) throw new BrokerError("bad_event", err);
+        return this.d.store.tx(() => ({ seq: this.emit(id, challenge, kind, body) }));
+      }
+    }
+  }
+
+  private postTask(id: Identity, body: Record<string, any>) {
+    if (this.isCaptainDown()) throw new BrokerError("captain_down", "no new assignments while the captain is down");
+    const assignee = String(body.assignee);
+    if (!this.d.config.roles.some((r) => r.role === assignee) || roleClass(assignee) !== "specialist") throw new BrokerError("bad_assignee", "assignee must be a specialist role");
+    delete body.task_id; delete body.state;
+    const err = checkBody("task", body); if (err) throw new BrokerError("bad_event", err);
+    return this.d.store.tx(() => {
+      const task_id = this.nextId("T");
+      const seq = this.emit(id, body.challenge, "task", { ...body, task_id, state: "leased" });
+      const expires_at = this.now() + this.d.config.leaseMs;
+      this.run("INSERT INTO tasks(task_id,challenge,goal,assignee,state,created_seq) VALUES(?,?,?,?,?,?)", task_id, body.challenge, body.goal, assignee, "leased", seq);
+      this.run("INSERT INTO leases(task_id,role,expires_at,state) VALUES(?,?,?,'active')", task_id, assignee, expires_at);
+      this.emit(BROKER, body.challenge, "lease", { task_id, role: assignee, state: "active", expires_at });
+      return { seq, task_id, assignee, expires_at };
+    });
+  }
+
+  private isCaptainDown(): boolean { return this.captainDown; }
+
+  private postApproval(id: Identity, challenge: string, taskId: string, body: Record<string, any>) {
+    const action = String(body.action);
+    if (action !== "exec_out_of_scope" && action !== "submit") throw new BrokerError("bad_action", "action must be exec_out_of_scope or submit");
+    if (!/^[0-9a-f]{64}$/.test(String(body.request_hash))) throw new BrokerError("bad_hash", "request_hash must be 64 hex chars");
+    const err = checkBody("approval-request", body); if (err) throw new BrokerError("bad_event", err);
+    return this.d.store.tx(() => {
+      const seq = this.emit(id, challenge, "approval-request", body);
+      this.run("INSERT INTO approvals(seq,role,task_id,request_hash,action,state,expires_at,kind) VALUES(?,?,?,?,?,?,?,?)",
+        seq, id.role, taskId, body.request_hash, action, "requested", this.now() + this.d.config.approvalTtlMs, action);
+      return { seq, state: "requested" };
+    });
+  }
+
+  private postDecision(id: Identity, body: Record<string, any>) {
+    const err = checkBody("decision", body); if (err) throw new BrokerError("bad_event", err);
+    const ref = body.ref as number;
+    const ruling = String(body.ruling);
+    const appr = this.q<any>("SELECT * FROM approvals WHERE seq=?", ref);
+    if (appr) {
+      if (appr.state !== "requested") throw new BrokerError("bad_state", `approval is ${appr.state}`);
+      if (appr.expires_at <= this.now()) throw new BrokerError("expired", "approval request expired");
+      if (ruling !== "approve" && ruling !== "reject") throw new BrokerError("bad_ruling", "approve or reject");
+      if (ruling === "approve") {
+        const who = appr.action === "submit" ? this.d.config.approver.submission : this.d.config.approver.outsideScope;
+        if (who === "human") throw new BrokerError("human_required", "this approval needs the human (admin channel)");
+      }
+      return this.decideApproval(id, appr, ruling === "approve" ? "approved" : "rejected", body.reason, body);
+    }
+    const f = this.q<any>("SELECT * FROM findings WHERE id=?", ref);
+    if (f) {
+      if (f.state !== "unverified") throw new BrokerError("bad_state", `finding is ${f.state}`);
+      if (ruling !== "reject" && ruling !== "duplicate") throw new BrokerError("bad_ruling", "captain may only reject or mark duplicate; verification needs a validator");
+      return this.d.store.tx(() => {
+        const seq = this.emit(id, f.challenge, "decision", body);
+        this.run("UPDATE findings SET state=? WHERE id=?", ruling === "reject" ? "rejected" : "duplicate", ref);
+        return { seq, finding_state: ruling === "reject" ? "rejected" : "duplicate" };
+      });
+    }
+    throw new BrokerError("bad_ref", "ref is neither a pending approval nor an unverified finding");
+  }
+
+  private decideApproval(id: Identity, appr: any, state: "approved" | "rejected", reason: string, body: any) {
+    return this.d.store.tx(() => {
+      const seq = this.emit(id, "none", "decision", body);
+      this.run("UPDATE approvals SET state=? WHERE seq=?", state, appr.seq);
+      this.emit(BROKER, "none", "approval_state", { approval_seq: appr.seq, state, reason: reason ?? "" });
+      return { seq, approval_state: state };
+    });
+  }
+
+  /** Human approval through the admin channel (used when config says approver = human). */
+  adminDecideApproval(approvalSeq: number, approve: boolean, reason = "human"): any {
+    const appr = this.q<any>("SELECT * FROM approvals WHERE seq=?", approvalSeq);
+    if (!appr) throw new BrokerError("bad_ref", "no such approval");
+    if (appr.state !== "requested") throw new BrokerError("bad_state", `approval is ${appr.state}`);
+    if (appr.expires_at <= this.now()) throw new BrokerError("expired", "approval request expired");
+    return this.decideApproval({ role: "human", model: "human" }, appr, approve ? "approved" : "rejected", reason, { ref: approvalSeq, ruling: approve ? "approve" : "reject", reason });
+  }
+
+  private completeTask(id: Identity, args: any) {
+    if (roleClass(id.role) !== "specialist") throw new BrokerError("forbidden", "specialists complete tasks");
+    const l = this.leaseFor(id, args.task_id);
+    return this.d.store.tx(() => {
+      this.run("UPDATE tasks SET state='done' WHERE task_id=?", l.task_id);
+      this.run("UPDATE leases SET state='released' WHERE task_id=?", l.task_id);
+      this.emit(BROKER, l.challenge, "task_state", { task_id: l.task_id, state: "done", reason: String(args.summary ?? "") });
+      this.emit(BROKER, l.challenge, "lease", { task_id: l.task_id, role: id.role, state: "released", reason: "completed" });
+      return { task_id: l.task_id, state: "done" };
+    });
+  }
+
+  private abandonTask(id: Identity, args: any) {
+    if (id.role !== "captain") throw new BrokerError("forbidden", "only the captain abandons tasks");
+    const t = this.q<any>("SELECT * FROM tasks WHERE task_id=?", String(args.task_id));
+    if (!t) throw new BrokerError("bad_ref", "no such task");
+    return this.d.store.tx(() => {
+      this.run("UPDATE tasks SET state='abandoned' WHERE task_id=?", t.task_id);
+      this.run("UPDATE leases SET state='released' WHERE task_id=?", t.task_id);
+      this.emit(BROKER, t.challenge, "task_state", { task_id: t.task_id, state: "abandoned", reason: String(args.reason ?? "") });
+      return { task_id: t.task_id, state: "abandoned" };
+    });
+  }
+
+  // ---------- admission: exec ----------
+  private inScope(targets: string[]): boolean {
+    const allow = new Set(this.d.config.allowlist.map((x) => x.toLowerCase()));
+    return targets.every((t) => allow.has(t.toLowerCase()));
+  }
+
+  private tripBreaker(t: { task_id: string; challenge: string; assignee?: string }, breaker: string, detail: string): never {
+    const trips = this.d.store.tx(() => {
+      this.run("UPDATE tasks SET trips=trips+1, state='open' WHERE task_id=?", t.task_id);
+      this.run("UPDATE leases SET state='frozen' WHERE task_id=?", t.task_id);
+      const n = (this.q<{ trips: number }>("SELECT trips FROM tasks WHERE task_id=?", t.task_id))!.trips;
+      this.emit(BROKER, t.challenge, "breaker", { task_id: t.task_id, breaker, trips: n, detail });
+      if (n >= 2) this.emit(BROKER, t.challenge, "escalate", { task_id: t.task_id, reason: `second breaker trip (${breaker})` });
+      return n;
+    });
+    if (trips >= 2) this.d.notifier.notify("redcell escalation", `task ${t.task_id}: repeated breaker trips (${breaker})`);
+    throw new BrokerError("breaker_tripped", `${breaker}: ${detail}. Task returned to the captain.`);
+  }
+
+  private async exec(id: Identity, args: { task_id?: string; command?: string; targets?: string[]; timeout_ms?: number }) {
+    if (roleClass(id.role) !== "specialist") throw new BrokerError("forbidden", "only specialists execute");
+    if (typeof args.command !== "string" || !args.command) throw new BrokerError("bad_args", "command required");
+    const lease = this.leaseFor(id, args.task_id);
+    const targets = [...(args.targets ?? [])].map(String).sort();
+    const request_hash = sha256(canonical({ task_id: lease.task_id, command: args.command, targets }));
+    const task = this.q<any>("SELECT * FROM tasks WHERE task_id=?", lease.task_id)!;
+    const cfg = this.d.config;
+
+    if (task.attempts >= cfg.attemptCap) this.tripBreaker({ ...task }, "attempt_cap", `${task.attempts} attempts reached cap ${cfg.attemptCap}`);
+    const rc = this.q<{ n: number }>("SELECT n FROM request_counts WHERE task_id=? AND request_hash=?", task.task_id, request_hash)?.n ?? 0;
+    if (rc >= cfg.repeatCap) this.tripBreaker({ ...task }, "repeat", `same request ${rc}x without new evidence`);
+
+    const outOfScope = targets.length > 0 && !this.inScope(targets);
+    let approvalSeq: number | null = null;
+    if (outOfScope) {
+      const a = this.q<any>("SELECT seq FROM approvals WHERE role=? AND request_hash=? AND action='exec_out_of_scope' AND state='approved' AND expires_at>? ORDER BY seq LIMIT 1", id.role, request_hash, this.now());
+      if (!a) throw new BrokerError("approval_required", `targets outside the allowlist; post an approval-request with request_hash ${request_hash}`);
+      approvalSeq = a.seq;
+    }
+
+    const timeout = Math.min(Math.max(args.timeout_ms ?? cfg.commandDefaultMs, 1000), cfg.commandMaxMs);
+    const dispatch_id = this.nextId("D");
+    // write-ahead: the dispatch is durable before anything runs
+    this.d.store.tx(() => {
+      this.run("UPDATE tasks SET attempts=attempts+1 WHERE task_id=?", task.task_id);
+      this.run("INSERT INTO request_counts(task_id,request_hash,n) VALUES(?,?,1) ON CONFLICT(task_id,request_hash) DO UPDATE SET n=n+1", task.task_id, request_hash);
+      if (approvalSeq !== null) {
+        this.run("UPDATE approvals SET state='consumed' WHERE seq=?", approvalSeq);
+        this.emit(BROKER, task.challenge, "approval_state", { approval_seq: approvalSeq, state: "consumed" });
+      }
+      const seq = this.emit(BROKER, task.challenge, "dispatch", { dispatch_id, task_id: task.task_id, request_hash, command: args.command!, targets, kind: "exec" });
+      this.run("INSERT INTO dispatches(dispatch_id,task_id,request_hash,state,seq) VALUES(?,?,?,?,?)", dispatch_id, task.task_id, request_hash, "dispatched", seq);
+    });
+
+    let res;
+    try {
+      res = await this.d.executor.run(id.role, args.command, timeout);
+    } catch (e: any) {
+      this.markUncertain(dispatch_id, task, request_hash, String(e?.message ?? e));
+      throw new BrokerError("exec_uncertain", "execution outcome unknown; captain must reconcile");
+    }
+    return this.finishDispatch(id, task, dispatch_id, request_hash, args.command, `${res.stdout}${res.stderr ? "\n[stderr]\n" + res.stderr : ""}\n[exit ${res.exit}${res.timedOut ? " timed out" : ""}]`, res.exit);
+  }
+
+  private finishDispatch(id: Identity, task: any, dispatch_id: string, request_hash: string, command: string, output: string, exit: number) {
+    let hash: string;
+    try { hash = this.d.artifacts.put(output, { task_id: task.task_id, challenge: task.challenge, role: id.role }); }
+    catch (e) {
+      if (e instanceof CapReached) {
+        this.d.store.tx(() => this.emit(BROKER, task.challenge, "cap_hit", { what: "artifact_bytes", detail: e.message }));
+        this.markUncertain(dispatch_id, task, request_hash, "artifact cap reached; output not captured");
+        throw new BrokerError("cap_reached", e.message);
+      }
+      throw e;
+    }
+    return this.d.store.tx(() => {
+      this.run("UPDATE dispatches SET state='completed' WHERE dispatch_id=?", dispatch_id);
+      const seq = this.emit(BROKER, task.challenge, "attempt", { task_id: task.task_id, dispatch_id, request_hash, state: "completed", command, result_artifact: hash, exit });
+      const fresh = !this.q("SELECT 1 FROM task_evidence WHERE task_id=? AND artifact=?", task.task_id, hash);
+      if (fresh) {
+        this.run("INSERT INTO task_evidence(task_id,artifact) VALUES(?,?)", task.task_id, hash);
+        this.run("DELETE FROM request_counts WHERE task_id=?", task.task_id); // new evidence resets the repeat counter
+      }
+      const shown = this.d.artifacts.getRedacted(hash);
+      return { attempt_seq: seq, artifact: hash, exit, new_evidence: fresh, output: shown.text, truncated: shown.truncated };
+    });
+  }
+
+  private markUncertain(dispatch_id: string, task: any, request_hash: string, note: string) {
+    this.d.store.tx(() => {
+      this.run("UPDATE dispatches SET state='uncertain' WHERE dispatch_id=?", dispatch_id);
+      this.emit(BROKER, task.challenge, "attempt", { task_id: task.task_id, dispatch_id, request_hash, state: "uncertain", note });
+    });
+  }
+
+  // ---------- submissions (always need an approved request) ----------
+  private async submit(id: Identity, args: { task_id?: string; value_ref?: string }) {
+    if (roleClass(id.role) !== "specialist") throw new BrokerError("forbidden", "only specialists submit");
+    if (!this.d.submitter) throw new BrokerError("no_submitter", "no submitter configured for this event");
+    const lease = this.leaseFor(id, args.task_id);
+    const value_ref = String(args.value_ref);
+    if (!this.d.artifacts.exists(value_ref)) throw new BrokerError("evidence_unknown", "value_ref must be a saved artifact");
+    const task = this.q<any>("SELECT * FROM tasks WHERE task_id=?", lease.task_id)!;
+    const request_hash = sha256(canonical({ task_id: task.task_id, value_ref, kind: "submit" }));
+    const a = this.q<any>("SELECT seq FROM approvals WHERE role=? AND request_hash=? AND action='submit' AND state='approved' AND expires_at>? ORDER BY seq LIMIT 1", id.role, request_hash, this.now());
+    if (!a) throw new BrokerError("approval_required", `submissions always need approval; post an approval-request (action submit) with request_hash ${request_hash}`);
+    const value = new TextDecoder().decode(this.d.artifacts.getRaw(value_ref)).trim();
+    const dispatch_id = this.nextId("D");
+    this.d.store.tx(() => {
+      this.run("UPDATE approvals SET state='consumed' WHERE seq=?", a.seq);
+      this.emit(BROKER, task.challenge, "approval_state", { approval_seq: a.seq, state: "consumed" });
+      const seq = this.emit(BROKER, task.challenge, "dispatch", { dispatch_id, task_id: task.task_id, request_hash, command: "submit " + value_ref, kind: "submit" });
+      this.run("INSERT INTO dispatches(dispatch_id,task_id,request_hash,state,seq) VALUES(?,?,?,?,?)", dispatch_id, task.task_id, request_hash, "dispatched", seq);
+    });
+    let response: string;
+    try { response = await this.d.submitter.submit(value); }
+    catch (e: any) { this.markUncertain(dispatch_id, task, request_hash, String(e?.message ?? e)); throw new BrokerError("exec_uncertain", "submission outcome unknown; captain must reconcile"); }
+    return this.finishDispatch(id, task, dispatch_id, request_hash, "submit " + value_ref, response, 0);
+  }
+
+  // ---------- validation: the only path to `verified` ----------
+  private async validate(id: Identity, args: { finding_id?: number; validator?: string; params?: Record<string, any> }) {
+    if (roleClass(id.role) === "scribe") throw new BrokerError("forbidden", "scribe cannot validate");
+    const f = this.q<any>("SELECT * FROM findings WHERE id=?", Number(args.finding_id));
+    if (!f) throw new BrokerError("bad_ref", "no such finding");
+    if (f.state !== "unverified") throw new BrokerError("bad_state", `finding is ${f.state}`);
+    const name = String(args.validator);
+    const params = { ...(args.params ?? {}) };
+    if (!(VALIDATOR_NAMES as readonly string[]).includes(name)) {
+      return this.recordValidation(f, name, "inconclusive", { validator: name, error: "no core validator with that name" });
+    }
+    const evidence = JSON.parse(f.evidence) as string[];
+    if (typeof params.artifact !== "string" || !evidence.includes(params.artifact)) {
+      return this.recordValidation(f, name, "inconclusive", { validator: name, error: "validator artifact must be one of the finding's evidence artifacts" });
+    }
+    if (name === "submission_result") params.accept = this.d.config.submissionAccept; // event-level literal, never role-chosen
+    const r = await runValidator(name, params, { artifacts: this.d.artifacts, timeoutMs: this.d.config.validatorTimeoutMs });
+    return this.recordValidation(f, name, r.result, r.receipt);
+  }
+
+  private recordValidation(f: any, validator: string, result: "pass" | "fail" | "inconclusive", receipt: Record<string, unknown>) {
+    return this.d.store.tx(() => {
+      const seq = this.emit(BROKER, f.challenge, "validation", { finding_id: f.id, validator, result, receipt });
+      if (result === "pass") this.run("UPDATE findings SET state='verified' WHERE id=? AND state='unverified'", f.id);
+      return { seq, result, finding_state: result === "pass" ? "verified" : "unverified" };
+    });
+  }
+
+  /** A human may promote an unverified finding. Recorded as a validation by the human, never by a role. */
+  adminPromote(findingId: number, reason: string): any {
+    const f = this.q<any>("SELECT * FROM findings WHERE id=?", findingId);
+    if (!f || f.state !== "unverified") throw new BrokerError("bad_state", "finding missing or not unverified");
+    return this.d.store.tx(() => {
+      const seq = this.emit({ role: "human", model: "human" }, f.challenge, "validation", { finding_id: f.id, validator: "human", result: "pass", receipt: { reason } } as any);
+      this.run("UPDATE findings SET state='verified' WHERE id=?", f.id);
+      return { seq, finding_state: "verified" };
+    });
+  }
+
+  // ---------- time-driven duties ----------
+  tick(): void {
+    if (this.isHalted()) return;
+    const now = this.now();
+    this.d.store.tx(() => {
+      for (const l of this.all<any>("SELECT l.task_id, l.role, t.challenge FROM leases l JOIN tasks t ON t.task_id=l.task_id WHERE l.state='active' AND l.expires_at<=?", now)) {
+        this.run("UPDATE leases SET state='lapsed' WHERE task_id=?", l.task_id);
+        this.run("UPDATE tasks SET state='open' WHERE task_id=?", l.task_id);
+        this.emit(BROKER, l.challenge, "lease", { task_id: l.task_id, role: l.role, state: "lapsed", reason: "lease expired" });
+        this.emit(BROKER, l.challenge, "task_state", { task_id: l.task_id, state: "open", reason: "lease lapsed; returned to captain" });
+      }
+      for (const a of this.all<any>("SELECT seq FROM approvals WHERE state IN ('requested','approved') AND expires_at<=?", now)) {
+        this.run("UPDATE approvals SET state='expired' WHERE seq=?", a.seq);
+        this.emit(BROKER, "none", "approval_state", { approval_seq: a.seq, state: "expired" });
+      }
+    });
+    if (now - this.startedAt >= this.d.config.budgetWallMs) return this.halt("wall-clock budget exhausted");
+    if (!this.captainDown && now - this.captainLastSeen > this.d.config.captainSilenceMs) {
+      this.captainDown = true;
+      this.d.store.tx(() => this.emit(BROKER, "none", "state_change", { what: "captain_down", detail: "no captain message for " + this.d.config.captainSilenceMs + " ms" }));
+      this.d.notifier.notify("redcell: captain down", "No new assignments or approvals; the team halts when active leases end.");
+    }
+    if (this.captainDown) {
+      const active = (this.q<{ n: number }>("SELECT COUNT(*) AS n FROM leases WHERE state='active'"))!.n;
+      if (active === 0) this.halt("captain down and no active leases");
+    }
+  }
+
+  /** On restart: dispatches with no recorded result become `uncertain`; they are never auto-retried. */
+  recover(): number {
+    const rows = this.all<any>("SELECT d.dispatch_id, d.task_id, d.request_hash, t.challenge FROM dispatches d JOIN tasks t ON t.task_id=d.task_id WHERE d.state='dispatched'");
+    for (const r of rows) this.markUncertain(r.dispatch_id, { task_id: r.task_id, challenge: r.challenge }, r.request_hash, "broker restarted before the result was recorded");
+    return rows.length;
+  }
+
+  // ---------- out-of-band kill ----------
+  async adminKill(by = "operator"): Promise<{ stopped: string[]; failed: string[] }> {
+    this.d.store.tx(() => {
+      this.d.store.setMeta("halted", "1");
+      this.d.store.setMeta("killed", "1");
+      this.d.store.setMeta("revoked", "1");
+      this.tokens.clear();
+      this.d.store.setMeta("token_hashes", "{}");
+    });
+    let result = { stopped: [] as string[], failed: [] as string[] };
+    try { result = await this.d.executor.killAll(); } catch (e: any) { result.failed.push(String(e?.message ?? e)); }
+    this.d.store.tx(() => this.emit(BROKER, "none", "kill", { by, detail: result }));
+    return result;
+  }
+
+  adminStatus() {
+    return {
+      halted: this.isHalted(), killed: this.d.store.getMeta("killed") === "1", captain_down: this.captainDown,
+      last_seq: this.d.store.lastSeq(),
+      tasks: this.all("SELECT task_id, challenge, state, attempts, trips, assignee FROM tasks"),
+      leases: this.all("SELECT task_id, role, state, expires_at FROM leases"),
+      findings: this.all("SELECT id, challenge, state, role FROM findings"),
+      approvals: this.all("SELECT seq, role, action, state FROM approvals"),
+      artifact_bytes: this.d.artifacts.totalBytes(),
+    };
+  }
+}
