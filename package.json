@@ -5,10 +5,12 @@
   "type": "module",
   "scripts": {
     "test": "bun test",
-    "typecheck": "bunx tsc --noEmit -p ."
+    "typecheck": "bunx tsc --noEmit -p .",
+    "gate": "bun test/gate/gate.ts"
   },
   "devDependencies": {
     "bun-types": "^1.4.5",
+    "typebox": "^1.4.10",
     "typescript": "^7.0.2"
   }
 }

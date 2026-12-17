@@ -1,0 +1,75 @@
+#!/usr/bin/env bun
+// Start the broker and the four Pi roles in the Herdr "Redcell" workspace panes.
+// Usage: bun bin/redcell-launch.ts <event> [--dry-run] [--workspace Redcell]
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { execFileSync } from "node:child_process";
+
+const args = process.argv.slice(2);
+const event = args.find((a) => !a.startsWith("--"));
+const dry = args.includes("--dry-run");
+const wsName = args.includes("--workspace") ? args[args.indexOf("--workspace") + 1] : "Redcell";
+if (!event || !/^[a-z0-9][a-z0-9-]{1,40}$/.test(event)) { console.error("usage: redcell-launch <event> [--dry-run] [--workspace Redcell]"); process.exit(2); }
+
+const repo = path.join(import.meta.dir, "..");
+const home = process.env.REDCELL_HOME ?? path.join(os.homedir(), ".redcell");
+const runDir = path.join(home, event);
+const MODELS: Record<string, string> = {
+  captain: process.env.REDCELL_MODEL_CAPTAIN ?? "anthropic/claude-sonnet-5-5",
+  "specialist-1": process.env.REDCELL_MODEL_SPECIALIST ?? "anthropic/claude-sonnet-5-5",
+  "specialist-2": process.env.REDCELL_MODEL_SPECIALIST ?? "anthropic/claude-sonnet-5-5",
+  scribe: process.env.REDCELL_MODEL_SCRIBE ?? "anthropic/claude-haiku-5-5",
+};
+const q = (s: string) => "'" + s.replace(/'/g, "'\\''") + "'";
+
+function roleCommand(role: string): string {
+  const piDir = path.join(runDir, "pi", role);
+  const work = path.join(runDir, "work", role);
+  fs.mkdirSync(piDir, { recursive: true, mode: 0o700 });
+  fs.mkdirSync(work, { recursive: true, mode: 0o700 });
+  // Throwaway Pi home per role: model definitions only (apiKey entries are commands that read the existing token file), no packages, no extensions.
+  const models = path.join(os.homedir(), ".pi", "agent", "models.json");
+  if (fs.existsSync(models)) fs.copyFileSync(models, path.join(piDir, "models.json"));
+  fs.writeFileSync(path.join(piDir, "settings.json"), JSON.stringify({ quietStartup: "header" }));
+  fs.writeFileSync(path.join(piDir, "auth.json"), "{}", { mode: 0o600 });
+  const env = [
+    `REDCELL_ROLE=${role}`, `REDCELL_SOCK=${q(path.join(runDir, "broker.sock"))}`,
+    `REDCELL_TOKEN_FILE=${q(path.join(runDir, "tokens", role))}`, `PI_CODING_AGENT_DIR=${q(piDir)}`,
+  ].join(" ");
+  const names = role.startsWith("specialist") ? "redcell_*,sandbox_exec" : "redcell_*";
+  return `cd ${q(work)} && ${env} pi -ne -nc -ns -np --no-session --model ${MODELS[role]} --tools ${q(names)} -e ${q(path.join(repo, "extension", "redcell.ts"))}`;
+}
+
+const herdr = (a: string[]) => JSON.parse(execFileSync("herdr", a, { encoding: "utf8" }));
+function panes(): Record<string, string> {
+  const ws = herdr(["workspace", "list"]).result.workspaces.find((w: any) => w.label === wsName);
+  if (!ws) throw new Error(`no Herdr workspace named ${wsName}`);
+  const out: Record<string, string> = {};
+  for (const p of herdr(["pane", "list"]).result.panes) if (p.workspace_id === ws.workspace_id && p.label) out[p.label] = p.pane_id;
+  return out;
+}
+
+const brokerCmd = `cd ${q(repo)} && REDCELL_HOME=${q(home)} bun bin/redcell-broker.ts ${event}`;
+const feedCmd = `cd ${q(repo)} && REDCELL_HOME=${q(home)} bun bin/redcell-tail.ts ${event}`;
+const plan: [string, string][] = [["broker-log", brokerCmd]];
+const roleCmds = Object.keys(MODELS).map((r) => [r, null] as [string, string | null]);
+
+if (dry) {
+  console.log("DRY RUN (nothing started)\n");
+  console.log("broker-log:", brokerCmd);
+  console.log("control:", feedCmd);
+  for (const [r] of roleCmds) console.log(`${r}: ${roleCommand(r)}`);
+  process.exit(0);
+}
+
+const p = panes();
+for (const need of ["broker-log", "control", ...Object.keys(MODELS)]) if (!p[need]) throw new Error(`Herdr pane "${need}" not found in ${wsName}`);
+const run = (label: string, cmd: string) => herdr(["pane", "run", p[label], cmd]);
+run("broker-log", brokerCmd);
+const sock = path.join(runDir, "broker.sock");
+for (let i = 0; i < 50 && !fs.existsSync(sock); i++) await Bun.sleep(200);
+if (!fs.existsSync(sock)) throw new Error("broker did not come up; check the broker-log pane");
+run("control", feedCmd);
+for (const r of Object.keys(MODELS)) run(r, roleCommand(r));
+console.log(`launched ${event}. Kill: bun ${path.join(repo, "bin", "redcell-kill.ts")} ${event}`);
