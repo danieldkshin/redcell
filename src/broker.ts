@@ -221,7 +221,7 @@ export class Broker {
     if (issues.length) throw new BrokerError("bad_writeup", "fix these and resubmit: " + issues.join("; "));
     try {
       const r = writeWriteup({ ctfDir: this.d.config.ctfDir, event: this.d.config.event, challenge, markdown: args.markdown, secrets: this.d.config.secrets, verified, now: new Date(this.now()), eventsJsonl: jsonl, appendices: buildAppendices(this.d.store, this.d.config, challenge) });
-      this.d.store.tx(() => this.emit(BROKER, challenge, "state_change", { what: "writeup_written", detail: `${r.path}${r.versioned ? " (previous kept at " + r.versioned + ")" : ""}` }));
+      this.d.store.tx(() => this.emit(BROKER, challenge, "state_change", { what: "writeup_written", detail: r.path }));
       this.d.recall?.reindex();
       return { ...r, verified, status: "auto-draft" };
     } catch (e: any) {

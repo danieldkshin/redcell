@@ -77,10 +77,9 @@ test("scribe writer: broker stamps frontmatter, redacts our secrets, keeps draft
   expect(fs.existsSync(path.join(dir, "holiday-test/web-1/events.jsonl"))).toBe(true);
   expect(recall.search("kept flag").length).toBe(1); // verified auto-draft becomes recallable, labelled
 
-  // second draft keeps the first under _versions
+  // second draft overwrites the first directly (no _versions)
   const r2 = await h.call("scribe", "write_writeup", { challenge: "web-1", markdown: goodWriteup(a) });
-  expect(r2.versioned).toContain("_versions");
-  expect(fs.existsSync(path.join(dir, r2.versioned))).toBe(true);
+  expect(r2.path).toBe("holiday-test/web-1/writeup.md");
 
   // once Daniel marks it reviewed, the scribe cannot overwrite
   const file = path.join(dir, r.path);

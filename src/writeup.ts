@@ -18,12 +18,12 @@ export function slug(s: string): string {
 
 export interface WriteupInput {
   ctfDir: string; event: string; challenge: string; markdown: string; secrets: string[];
-  verified: boolean; now: Date; eventsJsonl?: string; // redacted per-challenge export (already filtered)
-  appendices?: string; // broker-built, appended after the scribe's body
+  verified: boolean; now: Date; eventsJsonl?: string;
+  appendices?: string;
 }
 
-/** Writes 44-ctf/<event>/<challenge>/writeup.md as auto-draft. Never overwrites a reviewed file; keeps prior drafts under _versions/. */
-export function writeWriteup(i: WriteupInput): { path: string; versioned: string | null } {
+/** Writes 44-ctf/<event>/<challenge>/writeup.md as auto-draft. Never overwrites a human-reviewed file. */
+export function writeWriteup(i: WriteupInput): { path: string } {
   if (Buffer.byteLength(i.markdown) > MAX_WRITEUP_BYTES) throw new WriteupError("too_large", `writeup over ${MAX_WRITEUP_BYTES} bytes`);
   const root = fs.realpathSync(i.ctfDir);
   const dir = path.join(root, slug(i.event), slug(i.challenge));
@@ -31,16 +31,10 @@ export function writeWriteup(i: WriteupInput): { path: string; versioned: string
   fs.mkdirSync(dir, { recursive: true });
   if (!fs.realpathSync(dir).startsWith(root + path.sep)) throw new WriteupError("bad_path", "path escapes 44-ctf");
   const file = path.join(dir, "writeup.md");
-  let versioned: string | null = null;
   if (fs.existsSync(file)) {
     const prev = fs.readFileSync(file, "utf8");
     const st = parseFrontmatter(prev).fm.status;
     if (st && st !== "auto-draft") throw new WriteupError("protected", `existing writeup has status ${st}; not overwriting a human-reviewed file`);
-    const vdir = path.join(dir, "_versions");
-    fs.mkdirSync(vdir, { recursive: true });
-    const stamp = i.now.toISOString().replace(/[:.]/g, "-");
-    versioned = path.join(vdir, `${stamp}-writeup.md`);
-    fs.copyFileSync(file, versioned);
   }
   // The scribe's own frontmatter is discarded: status/author/verified are stamped by the broker.
   // The broker writes the title and metadata table; a scribe-supplied H1 is dropped.
@@ -55,7 +49,7 @@ export function writeWriteup(i: WriteupInput): { path: string; versioned: string
   const appx = i.appendices ? "\n" + redact(i.appendices, i.secrets).trim() + "\n" : "";
   fs.writeFileSync(file, fm + head + body + "\n" + appx);
   if (i.eventsJsonl !== undefined) fs.writeFileSync(path.join(dir, "events.jsonl"), redact(i.eventsJsonl, i.secrets));
-  return { path: path.relative(root, file), versioned: versioned ? path.relative(root, versioned) : null };
+  return { path: path.relative(root, file) };
 }
 
 /** Writes 44-ctf/<event>/<challenge>/replay.sh — a standalone script to replay the solve. Never overwrites a human-reviewed copy. */
