@@ -16,7 +16,7 @@ import { Store } from "../src/store";
 
 const event = process.argv[2];
 const skipChain = process.argv.includes("--skip-chain");
-if (!event || !/^[a-z0-9][a-z0-9-]{1,40}$/.test(event)) { console.error("usage: redcell-broker <event> [config.json] [--skip-chain]  (event: lowercase letters, digits, dashes)"); process.exit(2); }
+if (!event || !/^[a-z0-9][a-z0-9-]{1,100}$/.test(event)) { console.error("usage: redcell-broker <event> [config.json] [--skip-chain]  (event: lowercase letters, digits, dashes)"); process.exit(2); }
 const home = process.env.REDCELL_HOME ?? path.join(os.homedir(), ".redcell");
 const runDir = path.join(home, event);
 fs.mkdirSync(runDir, { recursive: true, mode: 0o700 });

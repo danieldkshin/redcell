@@ -8,7 +8,7 @@ import * as path from "node:path";
 import { Database } from "bun:sqlite";
 
 const event = process.argv[2];
-if (!event || !/^[a-z0-9][a-z0-9-]{1,40}$/.test(event)) {
+if (!event || !/^[a-z0-9][a-z0-9-]{1,100}$/.test(event)) {
   console.error("usage: redcell-recover <event>"); process.exit(2);
 }
 const home = process.env.REDCELL_HOME ?? path.join(os.homedir(), ".redcell");

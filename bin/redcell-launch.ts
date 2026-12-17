@@ -16,7 +16,7 @@ const dry = args.includes("--dry-run");
 const wsName = args.includes("--workspace") ? args[args.indexOf("--workspace") + 1] : "Redcell";
 const event = positional[0];
 const challenge = positional[1];
-if (!event || !/^[a-z0-9][a-z0-9-]{1,40}$/.test(event)) { console.error("usage: redcell-launch <event> <challenge> [--dry-run] [--workspace Redcell]"); process.exit(2); }
+if (!event || !/^[a-z0-9][a-z0-9-]{1,100}$/.test(event)) { console.error("usage: redcell-launch <event> <challenge> [--dry-run] [--workspace Redcell]"); process.exit(2); }
 if (!challenge || !/^[a-z0-9][a-z0-9-]{1,60}$/.test(challenge)) { console.error("usage: redcell-launch <event> <challenge> [--dry-run] [--workspace Redcell]"); process.exit(2); }
 
 // Run dir is scoped to the specific challenge — fresh DB per challenge, no cross-contamination.
