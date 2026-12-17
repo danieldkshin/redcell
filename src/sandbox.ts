@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import type { Destination } from "./proxy";
 
-export const DEFAULT_IMAGE = process.env.REDCELL_IMAGE ?? "alpine:3";
+export const DEFAULT_IMAGE = process.env.REDCELL_IMAGE ?? "redcell-sandbox:local";
 
 const dk = (args: string[], opts: { ok?: boolean } = {}): string => {
   const r = spawnSync("docker", args, { encoding: "utf8" });
