@@ -3,7 +3,8 @@ import * as fs from "node:fs";
 import { ArtifactStore, CapReached } from "./artifacts";
 import { buildCheckpoint, buildHistory } from "./checkpoint";
 import type { Recall } from "./recall";
-import { WriteupError, writeWriteup } from "./writeup";
+import { buildAppendices, lintWriteup } from "./report";
+import { MAX_WRITEUP_BYTES, WriteupError, writeWriteup } from "./writeup";
 import type { Config } from "./config";
 import { canonical, sha256 } from "./hash";
 import { checkBody, KINDS, NEEDS_LEASE, ROLE_KINDS, roleClass } from "./kinds";
@@ -198,8 +199,14 @@ export class Broker {
     const verified = !!this.q("SELECT 1 FROM findings WHERE challenge=? AND state='verified' LIMIT 1", challenge);
     const rows = this.d.store.events().filter((e) => e.challenge === challenge);
     const jsonl = rows.map((e) => JSON.stringify({ seq: e.seq, ts: e.ts, role: e.role, kind: e.kind, body: JSON.parse(e.body) })).join("\n") + "\n";
+    if (Buffer.byteLength(args.markdown) > MAX_WRITEUP_BYTES) throw new BrokerError("too_large", `writeup over ${MAX_WRITEUP_BYTES} bytes`);
+    const issues = lintWriteup(args.markdown, {
+      challenge, hasVerified: verified,
+      resolveArtifact: (prefix) => (this.q<{ n: number }>("SELECT COUNT(*) AS n FROM artifacts WHERE challenge=? AND hash LIKE ?", challenge, prefix + "%"))!.n,
+    });
+    if (issues.length) throw new BrokerError("bad_writeup", "fix these and resubmit: " + issues.join("; "));
     try {
-      const r = writeWriteup({ ctfDir: this.d.config.ctfDir, event: this.d.config.event, challenge, markdown: args.markdown, secrets: this.d.config.secrets, verified, now: new Date(this.now()), eventsJsonl: jsonl });
+      const r = writeWriteup({ ctfDir: this.d.config.ctfDir, event: this.d.config.event, challenge, markdown: args.markdown, secrets: this.d.config.secrets, verified, now: new Date(this.now()), eventsJsonl: jsonl, appendices: buildAppendices(this.d.store, this.d.config, challenge) });
       this.d.store.tx(() => this.emit(BROKER, challenge, "state_change", { what: "writeup_written", detail: `${r.path}${r.versioned ? " (previous kept at " + r.versioned + ")" : ""}` }));
       this.d.recall?.reindex();
       return { ...r, verified, status: "auto-draft" };

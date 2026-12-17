@@ -74,6 +74,10 @@ State machines: task `leased -> done | abandoned`, lapse/breaker `leased -> open
 - `src/recall.ts`: read-only FTS5 index over `44-ctf/` only (skips `_`-prefixed folders). Indexed: `seeded` with `flag_recorded: true`, `reviewed`, and `auto-draft` with `verified: true`. Every hit carries provenance and a "hint, not evidence" note. Roles search with `recall`; when a loop breaker trips, the top 3 matches for the task goal are stored and shown in the captain's checkpoint under "Past-CTF hints". Against the real vault: 41 indexed, 2 skipped.
 - Config `ctfDir` defaults to `/Users/I513072/Documents/BrainLab/44-ctf`; tests use temp dirs.
 
+### Writeup spec enforcement (from the NLM research note)
+
+`src/report.ts`: `lintWriteup` rejects (with a fix-it list the scribe sees) a body that lacks or reorders the required H2 sections (TL;DR, Challenge, First look, Dead ends, Solution, Answer, Mitigation, Lessons learned), has a TL;DR over 3 sentences/400 chars, untagged code fences, placeholders, an invented `[artifact:<hex>]` citation, no citation in Solution/Answer, or a TL;DR that fails to say "unverified"/"not solved" when no finding is validator-verified. `buildAppendices` adds, deterministically from SQLite, Appendix A (verification record), B (verbatim command log) and C (AI orchestration record: roles and models, counts, breaker trips, human interventions); the broker also writes the H1 and metadata table. Scribe-written appendices or H1 are rejected or dropped. `bin/redcell-launch.ts` writes the real role models into `config.json` before the first start so Appendix C is accurate. Live check: a haiku scribe on the dummy run fixed its own lint error and produced a compliant writeup for about $0.003.
+
 ## Known gaps
 
 1. **No egress path to real targets.** Sandboxes are on an internal network, so nothing outside the dummy target is reachable. A real event needs an allowlist egress proxy (design decision pending).
@@ -87,4 +91,4 @@ The egress proxy decision (deferred by Daniel until the smoke run), then M6: a l
 
 ## Tests
 
-`bun test` (33 tests): hash chain and tamper detection, JSONL derivation, authority (forged `verified`, cross-role token, consumed approval replay, artifact writes impossible), admission (scope, approvals, breakers, rate/budget, leases, captain-down), recovery, redaction/cap/truncation, submission flow, kill, launch-record pinning, socket round trip. Containment, authority and kill tests with real containers are in `bun run gate` (M4).
+`bun test` (37 tests): hash chain and tamper detection, JSONL derivation, authority (forged `verified`, cross-role token, consumed approval replay, artifact writes impossible), admission (scope, approvals, breakers, rate/budget, leases, captain-down), recovery, redaction/cap/truncation, submission flow, kill, launch-record pinning, socket round trip. Containment, authority and kill tests with real containers are in `bun run gate` (M4).

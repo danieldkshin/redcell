@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { Recall } from "../src/recall";
-import { harness } from "./helpers";
+import { goodWriteup, harness } from "./helpers";
 
 function seedCtf(root: string) {
   const w = (rel: string, fm: string, body: string) => {
@@ -65,7 +65,7 @@ test("scribe writer: broker stamps frontmatter, redacts our secrets, keeps draft
   expect(await h.code(h.call("specialist-1", "write_writeup", { challenge: "web-1", markdown: "x" }))).toBe("forbidden");
   expect(await h.code(h.call("scribe", "write_writeup", { challenge: "no-such", markdown: "x" }))).toBe("bad_ref");
 
-  const md = "---\nstatus: reviewed\nverified: false\n---\n# Web 1\nkey was SECRET-TOKEN-123 and flag{kept}";
+  const md = "---\nstatus: reviewed\nverified: false\n---\n" + goodWriteup(a, { extra: "\nThe key was SECRET-TOKEN-123 in the config.\n" });
   const r = await h.call("scribe", "write_writeup", { challenge: "web-1", markdown: md });
   expect(r.path).toBe("holiday-test/web-1/writeup.md");
   const text = fs.readFileSync(path.join(dir, r.path), "utf8");
@@ -78,14 +78,14 @@ test("scribe writer: broker stamps frontmatter, redacts our secrets, keeps draft
   expect(recall.search("kept flag").length).toBe(1); // verified auto-draft becomes recallable, labelled
 
   // second draft keeps the first under _versions
-  const r2 = await h.call("scribe", "write_writeup", { challenge: "web-1", markdown: "# second" });
+  const r2 = await h.call("scribe", "write_writeup", { challenge: "web-1", markdown: goodWriteup(a) });
   expect(r2.versioned).toContain("_versions");
   expect(fs.existsSync(path.join(dir, r2.versioned))).toBe(true);
 
   // once Daniel marks it reviewed, the scribe cannot overwrite
   const file = path.join(dir, r.path);
   fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace("status: auto-draft", "status: reviewed"));
-  expect(await h.code(h.call("scribe", "write_writeup", { challenge: "web-1", markdown: "# third" }))).toBe("protected");
+  expect(await h.code(h.call("scribe", "write_writeup", { challenge: "web-1", markdown: goodWriteup(a) }))).toBe("protected");
   expect(fs.readFileSync(file, "utf8")).toContain("status: reviewed");
 
   // oversized
@@ -98,7 +98,10 @@ test("path traversal in challenge names cannot escape 44-ctf", async () => {
   const dir = fs.mkdtempSync("/tmp/rc-ctf-");
   const h = harness({ ctfDir: dir });
   await h.assign("specialist-1", "../../etc/evil");
-  const r = await h.call("scribe", "write_writeup", { challenge: "../../etc/evil", markdown: "# x" });
+  const a = h.artifacts.put("evidence for traversal", { task_id: "T1", challenge: "../../etc/evil", role: "specialist-1" });
+  const f = await h.call("specialist-1", "post", { kind: "finding", body: { claim: "c", evidence: [a] } });
+  await h.call("captain", "validate", { finding_id: f.finding_id, validator: "output_match", params: { artifact: a, pattern: "evidence for" } });
+  const r = await h.call("scribe", "write_writeup", { challenge: "../../etc/evil", markdown: goodWriteup(a) });
   expect(path.resolve(fs.realpathSync(dir), r.path).startsWith(fs.realpathSync(dir) + path.sep)).toBe(true);
   expect(r.path).not.toContain("..");
   fs.rmSync(dir, { recursive: true });

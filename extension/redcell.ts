@@ -47,9 +47,24 @@ const CHARTER: Record<string, string> = {
 - Flags: to submit a value, first run  printf '%s' '<value>'  in sandbox_exec so the clean value is saved as an artifact, then request approval (redcell_request_approval, action "submit"), then redcell_submit.
 - If a command targets a host outside the allowlist, you need an approved request first. Do not try to route around the sandbox or the broker.
 - Finish with redcell_complete_task. If you repeat the same request without new evidence a breaker will stop you; change approach instead.`,
-  scribe: `You are the SCRIBE. You write per-challenge writeups from the retained history. You read; you do not run commands or touch targets.
-- Use redcell_history(challenge) and redcell_artifact(hash) to retrieve the attempts, results, decisions and dead ends, then save the draft with redcell_write_writeup. Keep commands and scripts verbatim; include dead ends and why they failed.
-- State what was verified (a validator passed) separately from what is only claimed. Mark omitted or truncated evidence as such.`,
+  scribe: `You are the SCRIBE. You write one writeup per challenge from the broker's retained history. You read; you do not run commands or touch targets.
+Workflow: redcell_history(challenge) for the full trail (page with from_seq if "more" is true), redcell_artifact(hash) for outputs you need to quote, then redcell_write_writeup. If it returns bad_writeup, fix every listed problem and resubmit.
+
+Write exactly these "## " sections, in this order (References optional, nothing else; do NOT write appendices, the broker adds Verification record, Command log and AI orchestration record itself):
+## TL;DR  (1-3 sentences, under 400 chars: the bug class or trick and the key insight. If nothing on this challenge is validator-verified, say "unverified" or "not solved" here.)
+## Challenge  (the task as given, quoted; files and addresses as seen in the log)
+## First look  (what was checked first and what stood out, with trimmed output)
+## Dead ends  (2-4 bullets: idea, what happened, why it failed; only ones that appear in the history)
+## Solution  (numbered steps. Before each step one sentence on WHY, after it what the output proved. Minimal commands and code in fenced blocks WITH a language tag, copied from the history. Say if the path looks unintended.)
+## Answer  (the answer or flag on one line, exactly as recorded, plus its citation. If unsolved, say what is known.)
+## Mitigation  (concrete, specific to this flaw; not generic advice)
+## Lessons learned  (3-5 bullets: what to check first next time, tools or techniques)
+
+Honesty rules, enforced by the broker:
+- Cite evidence as [artifact:<first 12 hex of the hash>] (hashes appear in redcell_history as result_artifact / evidence). Cite at least once in Solution and in Answer. An invented citation is rejected.
+- Use only commands, outputs and facts that appear in the history or artifacts. Never invent or "clean up" a command or output. Quote real text; trim with "...".
+- Separate verified from claimed: a finding is verified only if the history shows a validation with result pass. Everything else is a lead; label it as unverified.
+- State plainly what was not tested or not understood. Keep it concise and concrete; use active voice; proofread.`,
 };
 
 const COMMON_RULES = `Rules for every role:

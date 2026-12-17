@@ -17,6 +17,7 @@ export function slug(s: string): string {
 export interface WriteupInput {
   ctfDir: string; event: string; challenge: string; markdown: string; secrets: string[];
   verified: boolean; now: Date; eventsJsonl?: string; // redacted per-challenge export (already filtered)
+  appendices?: string; // broker-built, appended after the scribe's body
 }
 
 /** Writes 44-ctf/<event>/<challenge>/writeup.md as auto-draft. Never overwrites a reviewed file; keeps prior drafts under _versions/. */
@@ -40,13 +41,17 @@ export function writeWriteup(i: WriteupInput): { path: string; versioned: string
     fs.copyFileSync(file, versioned);
   }
   // The scribe's own frontmatter is discarded: status/author/verified are stamped by the broker.
-  const body = redact(parseFrontmatter(i.markdown).body, i.secrets).trim();
+  // The broker writes the title and metadata table; a scribe-supplied H1 is dropped.
+  const body = redact(parseFrontmatter(i.markdown).body, i.secrets).replace(/^\s*# [^\n]*\n+/, "").trim();
   const fm = [
     "---", "type: note", "author: ai", `created: ${i.now.toISOString().slice(0, 10)}`, `event: ${slug(i.event)}`,
     `challenge: "${i.challenge.replace(/"/g, "'")}"`, "status: auto-draft", `verified: ${i.verified}`,
     "provenance: \"written by the redcell scribe from the broker history; review before relying on it\"", "tags: [ctf, redcell]", "---", "",
   ].join("\n");
-  fs.writeFileSync(file, fm + body + "\n");
+  const head = [`# ${i.challenge.replace(/\n/g, " ")}`, "", "| Field | Value |", "|---|---|", `| Event | ${slug(i.event)} |`, `| Challenge | ${i.challenge.replace(/\|/g, "/")} |`,
+    `| Status | ${i.verified ? "solved, validator-verified" : "NOT verified (see Appendix A)"} |`, `| Written by | redcell scribe, from the broker history (auto-draft, unreviewed) |`, "", ""].join("\n");
+  const appx = i.appendices ? "\n" + redact(i.appendices, i.secrets).trim() + "\n" : "";
+  fs.writeFileSync(file, fm + head + body + "\n" + appx);
   if (i.eventsJsonl !== undefined) fs.writeFileSync(path.join(dir, "events.jsonl"), redact(i.eventsJsonl, i.secrets));
   return { path: path.relative(root, file), versioned: versioned ? path.relative(root, versioned) : null };
 }

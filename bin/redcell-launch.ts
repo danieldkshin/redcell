@@ -50,6 +50,16 @@ function panes(): Record<string, string> {
   return out;
 }
 
+// Record the real role models in the config so the writeup's AI-orchestration appendix is true.
+{
+  const cfgFile = path.join(runDir, "config.json");
+  fs.mkdirSync(runDir, { recursive: true, mode: 0o700 });
+  const cur = fs.existsSync(cfgFile) ? JSON.parse(fs.readFileSync(cfgFile, "utf8")) : {};
+  if (!dry && !fs.existsSync(path.join(runDir, "launch.json"))) {
+    cur.roles = Object.entries(MODELS).map(([role, model]) => ({ role, model }));
+    fs.writeFileSync(cfgFile, JSON.stringify(cur, null, 2), { mode: 0o600 });
+  }
+}
 const brokerCmd = `cd ${q(repo)} && REDCELL_HOME=${q(home)} bun bin/redcell-broker.ts ${event}`;
 const feedCmd = `cd ${q(repo)} && REDCELL_HOME=${q(home)} bun bin/redcell-tail.ts ${event}`;
 const plan: [string, string][] = [["broker-log", brokerCmd]];

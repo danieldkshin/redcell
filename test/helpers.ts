@@ -37,3 +37,36 @@ export function harness(over: Partial<Config> = {}, submitter?: Submitter) {
   const assign = async (assignee = "specialist-1", challenge = "c1") => (await call("captain", "post", { kind: "task", body: { goal: "g", assignee, challenge } })).task_id as string;
   return { dir, clock, config, store, artifacts, executor, notifier, broker, tokens, call, code, assign, sha256 };
 }
+
+/** A writeup body that satisfies the spec. `art` is an artifact hash for the challenge. */
+export function goodWriteup(art: string, o: { tldr?: string; extra?: string } = {}): string {
+  const c = `[artifact:${art.slice(0, 12)}]`;
+  return `## TL;DR
+${o.tldr ?? "The toy shop serves its flag file without authentication. Directory guessing on /secret found it."}
+
+## Challenge
+> Read the shop's secret.
+
+## First look
+The index page is a toy shop; I probed common paths. ${c}
+
+## Dead ends
+- /admin: 404, no admin panel exists.
+
+## Solution
+Step 1: request /secret/flag.txt because /secret looked like a leftover directory. ${c}
+
+\`\`\`bash
+wget -qO- http://target/secret/flag.txt
+\`\`\`
+${o.extra ?? ""}
+## Answer
+\`flag{kept}\` ${c}
+
+## Mitigation
+Serve only intended paths and require authentication on anything under /secret.
+
+## Lessons learned
+- Check leftover directories first.
+`;
+}
