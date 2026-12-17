@@ -55,6 +55,15 @@ export class Broker {
     this.subs.get(role)!.add(fn);
     return () => this.subs.get(role)?.delete(fn);
   }
+  /** Return a replay push if this role has an active lease it may have missed. */
+  pendingLease(role: string): { text: string; topic: string } | null {
+    if (this.isHalted()) return null;
+    const row = this.d.store.db.query(
+      "SELECT t.task_id, t.challenge, t.goal FROM leases l JOIN tasks t ON t.task_id=l.task_id WHERE l.role=? AND l.state='active' LIMIT 1"
+    ).get(role) as { task_id: string; challenge: string; goal: string } | null;
+    if (!row) return null;
+    return { topic: "task", text: `New task ${row.task_id} for challenge "${row.challenge}" from the captain. Goal (captain's words): ${String(row.goal).slice(0, 400)}. Fetch redcell_checkpoint, then work it.` };
+  }
   private push(to: string[] | "all", topic: string, text: string, seq?: number): void {
     const roles = to === "all" ? this.d.config.roles.map((r) => r.role) : to;
     for (const r of new Set(roles)) for (const fn of this.subs.get(r) ?? []) { try { fn({ topic, text, seq }); } catch { /* subscriber gone */ } }

@@ -38,6 +38,9 @@ export function startServers(broker: Broker, opts: { sock: string; adminSock: st
       const id = broker.authRole(req.token);
       const off = broker.subscribe(id.role, (m) => { try { c.write(JSON.stringify({ push: m }) + "\n"); } catch { /* closed */ } });
       c.on("close", off); c.on("error", off);
+      // Replay any active lease so a role that connects after the push fires still gets its task.
+      const pending = broker.pendingLease(id.role);
+      if (pending) setTimeout(() => { try { c.write(JSON.stringify({ push: pending }) + "\n"); } catch { /* closed */ } }, 50);
       return { subscribed: id.role };
     }
     return broker.handle(req.token, req.op, req.args);
