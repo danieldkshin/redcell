@@ -3,7 +3,9 @@ import * as fs from "node:fs";
 import { ArtifactStore, CapReached } from "./artifacts";
 import { buildCheckpoint, buildHistory } from "./checkpoint";
 import type { Recall } from "./recall";
+import { redact as redactSecrets } from "./artifacts";
 import { buildAppendices, lintWriteup } from "./report";
+import { challengeWriteups, lintSummary, saveSummary, writeReport } from "./stitch";
 import { MAX_WRITEUP_BYTES, WriteupError, writeWriteup } from "./writeup";
 import type { Config } from "./config";
 import { canonical, sha256 } from "./hash";
@@ -165,6 +167,7 @@ export class Broker {
       case "history": return this.history(id, args);
       case "recall": return this.recall(id, args);
       case "write_writeup": return this.writeWriteupOp(id, args);
+      case "write_report": return this.writeReportOp(id, args);
       default: throw new BrokerError("bad_op", `unknown op ${op}`);
     }
   }
@@ -213,6 +216,26 @@ export class Broker {
     } catch (e: any) {
       if (e instanceof WriteupError) throw new BrokerError(e.code, e.message);
       throw e;
+    }
+  }
+
+  /** Scribe only: saves the executive-summary prose (linted) and rebuilds the stitched report. */
+  private writeReportOp(id: Identity, args: { markdown?: string }) {
+    if (roleClass(id.role) !== "scribe") throw new BrokerError("forbidden", "only the scribe writes the report summary");
+    if (typeof args.markdown !== "string") throw new BrokerError("bad_args", "markdown required");
+    if (Buffer.byteLength(args.markdown) > 20_000) throw new BrokerError("too_large", "summary over 20000 bytes");
+    const ws = challengeWriteups(this.d.config.ctfDir, this.d.config.event);
+    const issues = lintSummary(args.markdown, new Set(ws.map((w) => w.slug)), new Set(ws.filter((w) => w.verified).map((w) => w.slug)));
+    if (issues.length) throw new BrokerError("bad_summary", "fix these and resubmit: " + issues.join("; "));
+    try {
+      const now = new Date(this.now());
+      saveSummary(this.d.config.ctfDir, this.d.config.event, redactSecrets(args.markdown, this.d.config.secrets), now);
+      const r = writeReport({ ctfDir: this.d.config.ctfDir, event: this.d.config.event, store: this.d.store, config: this.d.config, now, chapterPath: this.d.config.chapterPath });
+      this.d.store.tx(() => this.emit(BROKER, "none", "state_change", { what: "report_written", detail: r.path }));
+      return r;
+    } catch (e: any) {
+      if (e instanceof WriteupError) throw new BrokerError(e.code, e.message);
+      throw new BrokerError("write_failed", String(e?.message ?? e));
     }
   }
 

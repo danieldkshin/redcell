@@ -65,7 +65,9 @@ Honesty rules, enforced by the broker:
 - Cite evidence as [artifact:<first 12 hex of the hash>] (hashes appear in redcell_history as result_artifact / evidence). Cite at least once in Solution and in Answer. An invented citation is rejected.
 - Use only commands, outputs and facts that appear in the history or artifacts. Never invent or "clean up" a command or output. Quote real text; trim with "...".
 - Separate verified from claimed: a finding is verified only if the history shows a validation with result pass. Everything else is a lead; label it as unverified.
-- State plainly what was not tested or not understood. Keep it concise and concrete; use active voice; proofread.`,
+- State plainly what was not tested or not understood. Keep it concise and concrete; use active voice; proofread.
+
+When every challenge has a writeup, write the executive summary with redcell_write_report, as if for a customer who will not read the rest: ## Overview (what was assessed and the overall picture, in words, no numbers), ## Key findings (bullets, each citing [challenge:<slug>]; an unverified or unsolved challenge must say so in the bullet), ## Recommendations (bullets, most important first). Under 450 words. The broker adds the results table, the methodology chapter, the run record and the appendices, and rejects anything it cannot check.`,
 };
 
 const COMMON_RULES = `Rules for every role:
@@ -101,6 +103,7 @@ export default function (pi: any) {
     simple("redcell_abandon", "Abandon a task and release its lease.", Type.Object({ task_id: S("task id"), reason: S("why") }), async (p) => json(await call("abandon_task", p)));
   }
   if (cls === "scribe") {
+    simple("redcell_write_report", "Save the executive-summary prose and rebuild the stitched contest report. Sections exactly: ## Overview, ## Key findings, ## Recommendations. Under 450 words. The Overview states no numbers (the broker builds the results table). Each Key findings bullet cites [challenge:<slug>] where slug is the challenge's writeup folder name (lowercase, hyphens).", Type.Object({ markdown: S("the summary prose") }), async (p) => json(await call("write_report", p)));
     simple("redcell_write_writeup", "Write the per-challenge writeup draft (markdown). The broker stamps status auto-draft, author and verified flag, redacts our secrets, and writes only to 44-ctf/<event>/<challenge>/. A reviewed file is never overwritten.", Type.Object({ challenge: S("challenge id exactly as used in the log"), markdown: S("the writeup body") }), async (p) => json(await call("write_writeup", p)));
   }
   if (cls !== "scribe") {

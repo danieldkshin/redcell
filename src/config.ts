@@ -17,6 +17,7 @@ export interface Config {
   approver: { outsideScope: "captain" | "human"; submission: "captain" | "human" };
   allowlist: string[]; // hosts/CIDRs the roles may target without approval
   secrets: string[]; // exact strings scrubbed from redacted copies
+  chapterPath: string; // report-level methodology/orchestration chapter text
   ctfDir: string; // the only vault folder the system writes (writeups) and indexes (recall)
   submissionAccept: string; // literal the event's answer-check response contains on success (set at event start)
 }
@@ -47,6 +48,7 @@ export function defaultConfig(event: string): Config {
     approver: { outsideScope: "captain", submission: "captain" },
     allowlist: [],
     secrets: [],
+    chapterPath: new URL("../docs/orchestration-chapter.md", import.meta.url).pathname,
     ctfDir: "/Users/I513072/Documents/BrainLab/44-ctf",
     submissionAccept: "",
   };
