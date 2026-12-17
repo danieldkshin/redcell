@@ -66,6 +66,9 @@ function panes(): Record<string, string> {
 {
   const cfgFile = path.join(runDir, "config.json");
   fs.mkdirSync(runDir, { recursive: true, mode: 0o700 });
+  // Remove any stale KILL file left by a previous run in this dir.
+  const killFile = path.join(runDir, "KILL");
+  if (fs.existsSync(killFile)) fs.unlinkSync(killFile);
   const cur = fs.existsSync(cfgFile) ? JSON.parse(fs.readFileSync(cfgFile, "utf8")) : {};
   if (!dry && !fs.existsSync(path.join(runDir, "launch.json"))) {
     if (!cur.event) cur.event = event;
@@ -100,9 +103,14 @@ if (dry) {
 const p = panes();
 for (const need of ["broker-log", "control", "operator", ...Object.keys(MODELS)]) if (!p[need]) throw new Error(`Herdr pane "${need}" not found in ${wsName}`);
 const run = (label: string, cmd: string) => { execFileSync("herdr", ["pane", "run", p[label], cmd]); };
-// Kill any stale Pi processes from a previous run before starting new ones.
-// herdr pane run does not kill old Pi processes — they stay alive and intercept the new command.
-{ const r = spawnSync("pgrep", ["-f", runDir], { encoding: "utf8" }); for (const pid of (r.stdout ?? "").trim().split("\n").filter(Boolean)) { try { process.kill(Number(pid), "SIGTERM"); } catch { /* already gone */ } } }
+// Kill ALL redcell Pi processes across all runs — any Pi session with REDCELL_ROLE set.
+// pgrep -f REDCELL_ROLE catches sessions from archived runs, old run dirs, etc.
+{
+  const r = spawnSync("pgrep", ["-f", "REDCELL_ROLE="], { encoding: "utf8" });
+  for (const pid of (r.stdout ?? "").trim().split("\n").filter(Boolean)) {
+    try { process.kill(Number(pid), "SIGTERM"); } catch { /* already gone */ }
+  }
+}
 await Bun.sleep(500); // let them exit before starting new ones
 run("broker-log", brokerCmd);
 const sock = path.join(runDir, "broker.sock");
@@ -128,6 +136,12 @@ if (!fs.existsSync(sock)) throw new Error("broker did not come up; check the bro
     await Bun.sleep(500);
   }
   console.log("sandboxes ready");
+  // Pre-check: warn if sandbox image is missing pwntools (needed for binary exploitation).
+  {
+    const r = spawnSync("docker", ["run", "--rm", "--entrypoint", "python3", DEFAULT_IMAGE, "-c", "import pwn"], { encoding: "utf8" });
+    if (r.status !== 0) console.warn(`[warn] sandbox image ${DEFAULT_IMAGE} has no pwntools — binary exploitation challenges will fail. Rebuild with: docker build -f docker/Sandbox.Dockerfile -t redcell-sandbox:local .`);
+    else console.log("sandbox: pwntools ok");
+  }
 }
 
 run("control", feedCmd);

@@ -51,8 +51,10 @@ export class Broker {
 
   // ---------- push to role extensions (broker-generated text only) ----------
   subscribe(role: string, fn: (m: { text: string; seq?: number; topic: string }) => void): () => void {
-    if (!this.subs.has(role)) this.subs.set(role, new Set());
-    this.subs.get(role)!.add(fn);
+    // Replace: clear stale callbacks from dead connections before registering the new one.
+    // Without this, broker restarts + connectPush retries accumulate subscribers and every
+    // push fires N times (once per stale + current connection).
+    this.subs.set(role, new Set([fn]));
     return () => this.subs.get(role)?.delete(fn);
   }
   /** Return a replay push if this role has an active lease it may have missed. */
@@ -424,6 +426,9 @@ export class Broker {
       this.run("UPDATE leases SET state='released' WHERE task_id=?", l.task_id);
       this.emit(BROKER, l.challenge, "task_state", { task_id: l.task_id, state: "done", reason: String(args.summary ?? "") });
       this.emit(BROKER, l.challenge, "lease", { task_id: l.task_id, role: id.role, state: "released", reason: "completed" });
+      // Auto-notify scribe so it starts writing without a manual nudge.
+      this.push(["scribe"], "challenge_complete",
+        `Task ${l.task_id} on "${l.challenge}" is done. Write the writeup and replay script now: redcell_history(challenge="${l.challenge}") → redcell_write_writeup → redcell_write_replay.`);
       return { task_id: l.task_id, state: "done" };
     });
   }
