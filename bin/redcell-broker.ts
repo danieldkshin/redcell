@@ -15,7 +15,8 @@ import { Recall } from "../src/recall";
 import { Store } from "../src/store";
 
 const event = process.argv[2];
-if (!event || !/^[a-z0-9][a-z0-9-]{1,40}$/.test(event)) { console.error("usage: redcell-broker <event> [config.json]  (event: lowercase letters, digits, dashes)"); process.exit(2); }
+const skipChain = process.argv.includes("--skip-chain");
+if (!event || !/^[a-z0-9][a-z0-9-]{1,40}$/.test(event)) { console.error("usage: redcell-broker <event> [config.json] [--skip-chain]  (event: lowercase letters, digits, dashes)"); process.exit(2); }
 const home = process.env.REDCELL_HOME ?? path.join(os.homedir(), ".redcell");
 const runDir = path.join(home, event);
 fs.mkdirSync(runDir, { recursive: true, mode: 0o700 });
@@ -52,7 +53,10 @@ if (fresh) {
 const adminPath = path.join(runDir, "admin.token");
 if (!fs.existsSync(adminPath)) fs.writeFileSync(adminPath, randomBytes(24).toString("hex"), { mode: 0o600 });
 const chain = store.verifyChain();
-if (!chain.ok) { console.error("event chain broken at seq", chain.seq, chain.reason); process.exit(1); }
+if (!chain.ok) {
+  if (skipChain) { console.error(`[redcell] WARNING: event chain broken at seq ${chain.seq} (${chain.reason}) — skipping check (--skip-chain)`); }
+  else { console.error("event chain broken at seq", chain.seq, chain.reason); console.error("tip: run  bun bin/redcell-recover.ts " + event + "  then restart with --skip-chain"); process.exit(1); }
+}
 
 startServers(broker, { sock: path.join(runDir, "broker.sock"), adminSock: path.join(runDir, "admin.sock"), adminToken: fs.readFileSync(adminPath, "utf8").trim() });
 console.error(`[redcell] broker up for ${event}; run dir ${runDir}`);

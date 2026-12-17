@@ -43,4 +43,7 @@ for (let i = 1; i < rows.length; i++) {
   if (!rows[i].prev) continue; // null prev is ok (first event or legacy)
 }
 console.log(`chain: ${rows.length} events, not modified`);
-console.log(`\nReady. Start the broker with: bun bin/redcell-broker.ts ${event}`);
+console.log(`\nReady. Start the broker with:`);
+console.log(`  bun bin/redcell-broker.ts ${event}`);
+console.log(`If the chain is broken (events were manually deleted), add --skip-chain:`);
+console.log(`  bun bin/redcell-broker.ts ${event} --skip-chain`);
