@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import * as fs from "node:fs";
 import { ArtifactStore, CapReached } from "./artifacts";
+import { buildCheckpoint, buildHistory } from "./checkpoint";
 import type { Config } from "./config";
 import { canonical, sha256 } from "./hash";
 import { checkBody, KINDS, NEEDS_LEASE, ROLE_KINDS, roleClass } from "./kinds";
@@ -29,6 +30,7 @@ export class Broker {
   private captainDown = false;
   private captainLastSeen: number;
   private startedAt: number;
+  private subs = new Map<string, Set<(m: { text: string; seq?: number; topic: string }) => void>>();
 
   constructor(private d: BrokerDeps) {
     this.now = d.now ?? d.store.now;
@@ -40,6 +42,19 @@ export class Broker {
       for (const [h, id] of Object.entries(JSON.parse(saved) as Record<string, Identity>)) this.tokens.set(h, id);
     }
   }
+
+  // ---------- push to role extensions (broker-generated text only) ----------
+  subscribe(role: string, fn: (m: { text: string; seq?: number; topic: string }) => void): () => void {
+    if (!this.subs.has(role)) this.subs.set(role, new Set());
+    this.subs.get(role)!.add(fn);
+    return () => this.subs.get(role)?.delete(fn);
+  }
+  private push(to: string[] | "all", topic: string, text: string, seq?: number): void {
+    const roles = to === "all" ? this.d.config.roles.map((r) => r.role) : to;
+    for (const r of new Set(roles)) for (const fn of this.subs.get(r) ?? []) { try { fn({ topic, text, seq }); } catch { /* subscriber gone */ } }
+  }
+  /** Authenticate a token for the subscribe channel (no rate-limit accounting). */
+  authRole(token: unknown): Identity { if (this.isHalted()) throw new BrokerError("halted", "team is halted"); return this.auth(token); }
 
   // ---------- identity ----------
   /** Issue fresh per-role tokens. Plaintext is returned once to the launcher; only hashes persist. */
@@ -86,6 +101,7 @@ export class Broker {
       this.d.store.setMeta("halted", "1");
       this.emit(BROKER, "none", "halt", { reason });
     });
+    this.push("all", "halt", `redcell HALTED: ${reason}. Stop work; do not issue further requests.`);
     this.d.notifier.notify("redcell halted", reason);
   }
 
@@ -141,8 +157,23 @@ export class Broker {
       case "validate": return this.validate(id, args);
       case "artifact.get": return this.d.artifacts.getRedacted(String(args.hash), args.limit);
       case "status": return this.roleStatus(id);
+      case "checkpoint": return this.checkpoint(id, args);
+      case "history": return this.history(id, args);
       default: throw new BrokerError("bad_op", `unknown op ${op}`);
     }
+  }
+
+  private checkpoint(id: Identity, args: { challenge?: string }) {
+    if (args.challenge && roleClass(id.role) === "specialist") this.leaseFor(id); // specialists only see their own challenge
+    return { text: buildCheckpoint(this.d.store, id.role, this.now(), { challenge: roleClass(id.role) === "specialist" ? undefined : args.challenge }) };
+  }
+
+  private history(id: Identity, args: { challenge?: string; from_seq?: number; limit?: number }) {
+    const cls = roleClass(id.role);
+    let challenge = String(args.challenge ?? "");
+    if (cls === "specialist") challenge = this.leaseFor(id).challenge; // own challenge only
+    if (!challenge) throw new BrokerError("bad_args", "challenge required");
+    return buildHistory(this.d.store, challenge, Number(args.from_seq ?? 0), Number(args.limit ?? 100));
   }
 
   private roleStatus(id: Identity) {
@@ -174,6 +205,7 @@ export class Broker {
         return this.d.store.tx(() => {
           const seq = this.emit(id, challenge, kind, body);
           this.run("INSERT INTO findings(id,challenge,state,role,claim,evidence) VALUES(?,?,?,?,?,?)", seq, challenge, "unverified", id.role, body.claim, JSON.stringify(body.evidence));
+          this.push(["captain"], "finding", `${id.role} posted unverified finding #${seq} on "${challenge}". Validate it with redcell_validate or reject it.`, seq);
           return { seq, finding_id: seq, state: "unverified" };
         });
       }
@@ -203,6 +235,7 @@ export class Broker {
       this.run("INSERT INTO tasks(task_id,challenge,goal,assignee,state,created_seq) VALUES(?,?,?,?,?,?)", task_id, body.challenge, body.goal, assignee, "leased", seq);
       this.run("INSERT INTO leases(task_id,role,expires_at,state) VALUES(?,?,?,'active')", task_id, assignee, expires_at);
       this.emit(BROKER, body.challenge, "lease", { task_id, role: assignee, state: "active", expires_at });
+      this.push([assignee], "task", `New task ${task_id} for challenge "${body.challenge}" from the captain. Goal (captain's words): ${String(body.goal).slice(0, 400)}. Fetch redcell_checkpoint, then work it.`, seq);
       return { seq, task_id, assignee, expires_at };
     });
   }
@@ -218,6 +251,7 @@ export class Broker {
       const seq = this.emit(id, challenge, "approval-request", body);
       this.run("INSERT INTO approvals(seq,role,task_id,request_hash,action,state,expires_at,kind) VALUES(?,?,?,?,?,?,?,?)",
         seq, id.role, taskId, body.request_hash, action, "requested", this.now() + this.d.config.approvalTtlMs, action);
+      this.push(["captain"], "approval", `${id.role} requests approval #${seq} (${action}) on "${challenge}". Read it with redcell_history and decide.`, seq);
       return { seq, state: "requested" };
     });
   }
@@ -255,6 +289,7 @@ export class Broker {
       const seq = this.emit(id, "none", "decision", body);
       this.run("UPDATE approvals SET state=? WHERE seq=?", state, appr.seq);
       this.emit(BROKER, "none", "approval_state", { approval_seq: appr.seq, state, reason: reason ?? "" });
+      this.push([appr.role], "approval", `Your approval request #${appr.seq} was ${state}.`, seq);
       return { seq, approval_state: state };
     });
   }
@@ -307,6 +342,7 @@ export class Broker {
       if (n >= 2) this.emit(BROKER, t.challenge, "escalate", { task_id: t.task_id, reason: `second breaker trip (${breaker})` });
       return n;
     });
+    this.push(["captain"], "breaker", `Breaker "${breaker}" tripped on ${t.task_id} (trip ${trips}). The task is back with you: change approach or abandon it.`);
     if (trips >= 2) this.d.notifier.notify("redcell escalation", `task ${t.task_id}: repeated breaker trips (${breaker})`);
     throw new BrokerError("breaker_tripped", `${breaker}: ${detail}. Task returned to the captain.`);
   }
@@ -353,7 +389,7 @@ export class Broker {
       this.markUncertain(dispatch_id, task, request_hash, String(e?.message ?? e));
       throw new BrokerError("exec_uncertain", "execution outcome unknown; captain must reconcile");
     }
-    return this.finishDispatch(id, task, dispatch_id, request_hash, args.command, `${res.stdout}${res.stderr ? "\n[stderr]\n" + res.stderr : ""}\n[exit ${res.exit}${res.timedOut ? " timed out" : ""}]`, res.exit);
+    return this.finishDispatch(id, task, dispatch_id, request_hash, args.command, `${res.stdout}${res.stderr ? "\n[stderr]\n" + res.stderr : ""}`, res.timedOut ? 124 : res.exit);
   }
 
   private finishDispatch(id: Identity, task: any, dispatch_id: string, request_hash: string, command: string, output: string, exit: number) {
@@ -436,6 +472,7 @@ export class Broker {
     return this.d.store.tx(() => {
       const seq = this.emit(BROKER, f.challenge, "validation", { finding_id: f.id, validator, result, receipt });
       if (result === "pass") this.run("UPDATE findings SET state='verified' WHERE id=? AND state='unverified'", f.id);
+      this.push([f.role, "captain"], "validation", `Validator ${validator} on finding #${f.id}: ${result}.`, seq);
       return { seq, result, finding_state: result === "pass" ? "verified" : "unverified" };
     });
   }
@@ -461,6 +498,7 @@ export class Broker {
         this.run("UPDATE tasks SET state='open' WHERE task_id=?", l.task_id);
         this.emit(BROKER, l.challenge, "lease", { task_id: l.task_id, role: l.role, state: "lapsed", reason: "lease expired" });
         this.emit(BROKER, l.challenge, "task_state", { task_id: l.task_id, state: "open", reason: "lease lapsed; returned to captain" });
+        this.push(["captain", l.role], "lease", `Lease on ${l.task_id} lapsed; the task is back with the captain.`);
       }
       for (const a of this.all<any>("SELECT seq FROM approvals WHERE state IN ('requested','approved') AND expires_at<=?", now)) {
         this.run("UPDATE approvals SET state='expired' WHERE seq=?", a.seq);
@@ -471,6 +509,7 @@ export class Broker {
     if (!this.captainDown && now - this.captainLastSeen > this.d.config.captainSilenceMs) {
       this.captainDown = true;
       this.d.store.tx(() => this.emit(BROKER, "none", "state_change", { what: "captain_down", detail: "no captain message for " + this.d.config.captainSilenceMs + " ms" }));
+      this.push(["specialist-1", "specialist-2", "scribe"], "captain_down", "The captain has been silent; no new assignments or approvals. Finish current work; the team halts when leases end.");
       this.d.notifier.notify("redcell: captain down", "No new assignments or approvals; the team halts when active leases end.");
     }
     if (this.captainDown) {
@@ -488,6 +527,7 @@ export class Broker {
 
   // ---------- out-of-band kill ----------
   async adminKill(by = "operator"): Promise<{ stopped: string[]; failed: string[] }> {
+    this.push("all", "kill", "redcell KILLED by the operator. Stop immediately.");
     this.d.store.tx(() => {
       this.d.store.setMeta("halted", "1");
       this.d.store.setMeta("killed", "1");

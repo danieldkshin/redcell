@@ -3,7 +3,7 @@ import * as net from "node:net";
 import { Broker } from "./broker";
 import { BrokerError } from "./types";
 
-function serve(path: string, onRequest: (req: any) => Promise<any>): net.Server {
+function serve(path: string, onRequest: (req: any, c: net.Socket) => Promise<any>): net.Server {
   try { fs.unlinkSync(path); } catch { /* none */ }
   const srv = net.createServer((c) => {
     let buf = "";
@@ -15,7 +15,7 @@ function serve(path: string, onRequest: (req: any) => Promise<any>): net.Server 
         let req: any;
         try { req = JSON.parse(line); } catch { c.write(JSON.stringify({ ok: false, error: { code: "bad_json", message: "invalid JSON" } }) + "\n"); continue; }
         try {
-          const result = await onRequest(req);
+          const result = await onRequest(req, c);
           c.write(JSON.stringify({ id: req.id, ok: true, result }) + "\n");
         } catch (e: any) {
           const err = e instanceof BrokerError ? { code: e.code, message: e.message } : { code: "internal", message: String(e?.message ?? e) };
@@ -33,7 +33,15 @@ export interface RunningServer { close(): void }
 
 /** Role socket (token per role) and a separate admin socket (operator token, never given to a model). */
 export function startServers(broker: Broker, opts: { sock: string; adminSock: string; adminToken: string; tickMs?: number }): RunningServer {
-  const roleSrv = serve(opts.sock, (req) => broker.handle(req.token, req.op, req.args));
+  const roleSrv = serve(opts.sock, async (req, c) => {
+    if (req.op === "subscribe") {
+      const id = broker.authRole(req.token);
+      const off = broker.subscribe(id.role, (m) => { try { c.write(JSON.stringify({ push: m }) + "\n"); } catch { /* closed */ } });
+      c.on("close", off); c.on("error", off);
+      return { subscribed: id.role };
+    }
+    return broker.handle(req.token, req.op, req.args);
+  });
   const adminSrv = serve(opts.adminSock, async (req) => {
     if (req.token !== opts.adminToken) throw new BrokerError("unauthorized", "bad admin token");
     switch (req.op) {
