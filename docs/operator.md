@@ -31,6 +31,8 @@ The redcell team is a set of long-lived Pi sessions — `captain`, `specialist-1
 
 These are the **standing operator-managed team sessions** (used for planning, audits, retrospectives and operator work). They are separate from broker-driven challenge runs: `redcell-launch` starts **fresh, run-scoped** role sessions under `~/.redcell/<event>-<challenge>/sessions/<role>/` (and `sessions/operator/`), so their transcripts archive with the run and never carry stale authority/context into a new engagement. Durable knowledge for runs comes from the broker SQLite/events/artifacts/recall plus the reconstructed checkpoint.
 
+**Archive standing session transcripts at challenge boundaries:** before starting a new event/challenge with the standing team, move the old transcripts under `sessions/<role>/_archive/<date>/` (operator session can wait until `/clear`). Keep the active role directory empty so the next resumed/new session starts from clean context; durable findings live in the vault and redcell docs.
+
 ---
 
 ## 1. Starting a challenge
@@ -103,7 +105,8 @@ If a previous run was killed or left a stale crash lock, the dir is archived to 
 - **Kill:** `redcell-kill` records the kill (and a fallback DB kill event if the admin socket is unreachable), revokes tokens, stops containers, then reaps role Pi processes, the tail watcher and the broker. DB/events/artifacts are never deleted; `broker.sock`/`admin.sock` are cleaned by the broker on exit.
 - **Brief versioning:** fresh launches increment `briefVersion`, record `briefRunId`, and archive older `taskDescription` text under `briefHistory` (shown as historical in checkpoints).
 - **Provenance/checkpoint:** checkpoints include run id, brief version, validator vs human-promoted provenance, pending approval expiry, saved assets, observed target rate-limit/backoff state, dead-end hypotheses and a broker-authored next action.
-- **Post-run access:** `bun bin/redcell-report.ts <event>` rebuilds from the newest live or `_versions/<ts>` run dir with no broker running; `src/session-audit.ts` resolves archived runs.
+- **Post-run access:** `REDCELL_CTF_DIR=<vault>/44-ctf bun bin/redcell-report.ts <event>-<challenge>` rebuilds from the newest live or `_versions/<ts>` run dir with no broker running (the env override beats a stale `ctfDir` saved in old run configs); `src/session-audit.ts` resolves archived runs.
+- **Solve timing:** writeups carry `run_id`, `harness_version`, `started_at`, `first_task_at`, `solved_at`, `time_to_solve_ms`, `elapsed_ms`, and `timing_source` (`broker` or `derived` for backfilled records); report results table and Appendix C show the recorded solve time and timing coverage.
 - **Scribe guardrail:** `redcell_write_writeup` fails with `history_incomplete` until the scribe has paged `redcell_history` to its final page (`more=false`).
 - **Redaction minimum:** `redcell-init` adds URL `tokens`/`dna` values to config `secrets`; config merging also auto-extracts them from the brief.
 

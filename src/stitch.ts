@@ -3,6 +3,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import type { Config } from "./config";
 import { parseFrontmatter } from "./recall";
+import { formatDurationMs, timingFromFrontmatter, type TimingSummary } from "./report";
 import type { Store } from "./store";
 import { slug } from "./writeup";
 
@@ -56,7 +57,7 @@ export interface StitchInput { ctfDir: string; event: string; store: Store; conf
 
 export function challengeWriteups(ctfDir: string, event: string) {
   const root = path.join(ctfDir, slug(event));
-  const out: { slug: string; title: string; verified: boolean; status: string; body: string; appendix: string; tldr: string }[] = [];
+  const out: { slug: string; title: string; verified: boolean; status: string; body: string; appendix: string; tldr: string; timing: TimingSummary }[] = [];
   if (!fs.existsSync(root)) return out;
   for (const d of fs.readdirSync(root, { withFileTypes: true }).filter((e) => e.isDirectory() && !e.name.startsWith("_")).sort((a, b) => a.name.localeCompare(b.name))) {
     const f = path.join(root, d.name, "writeup.md");
@@ -65,7 +66,7 @@ export function challengeWriteups(ctfDir: string, event: string) {
     const i = body.indexOf("\n## Appendix A");
     const main = (i >= 0 ? body.slice(0, i) : body).replace(/^\s*# [^\n]*\n+/, "");
     const tl = /## TL;DR\s*\n+([\s\S]*?)\n## /.exec(main + "\n## ")?.[1]?.trim().replace(/\s+/g, " ") ?? "";
-    out.push({ slug: d.name, title: fm.challenge ?? d.name, verified: fm.verified === "true", status: fm.status ?? "", body: main.trim(), appendix: i >= 0 ? body.slice(i).trim() : "", tldr: tl });
+    out.push({ slug: d.name, title: fm.challenge ?? d.name, verified: fm.verified === "true", status: fm.status ?? "", body: main.trim(), appendix: i >= 0 ? body.slice(i).trim() : "", tldr: tl, timing: timingFromFrontmatter(fm) });
   }
   return out;
 }
@@ -95,14 +96,15 @@ export function buildReport(i: StitchInput): { markdown: string; complete: boole
   L.push(`# ${i.event}: security assessment report`, "", `Prepared by the redcell team (AI agents under a deterministic broker, human operator Daniel Shin). Generated ${i.now.toISOString().slice(0, 10)} from the broker's records. **Draft for human review before submission.**`, "");
   L.push("## Executive summary", "");
   L.push(summary ? demote(summary, 1) : "_The executive summary has not been written yet. The scribe writes it with `redcell_write_report`; this report is not complete without it._", "");
-  L.push("### Results at a glance", "", "| Challenge | Status | Summary |", "|---|---|---|");
+  L.push("### Results at a glance", "", "| Challenge | Status | Time to solve | Summary |", "|---|---|---|---|");
   const humanCount = ws.filter(humanPromoted).length;
   const validatorCount = verified - humanCount;
   for (const w of ws) {
     const status = !w.verified ? "**not verified**" : humanPromoted(w) ? "solved, human-promoted (not validator-verified)" : "solved, validator-verified";
-    L.push(`| [${w.title}](#${w.slug}) | ${status} | ${w.tldr.replace(/\|/g, "/").slice(0, 220)} |`);
+    const time = w.timing.time_to_solve_ms !== undefined ? `${formatDurationMs(w.timing.time_to_solve_ms)}${w.timing.timing_source === "derived" ? " (derived)" : ""}` : (w.verified ? "not measured" : "not solved");
+    L.push(`| [${w.title}](#${w.slug}) | ${status} | ${time} | ${w.tldr.replace(/\|/g, "/").slice(0, 220)} |`);
   }
-  if (ws.length === 0) L.push("| (no writeups yet) | | |");
+  if (ws.length === 0) L.push("| (no writeups yet) | | | |");
   L.push("", `Counts come from the broker: ${ws.length} challenge(s) written up, ${validatorCount} validator-verified${humanCount ? `, ${humanCount} human-promoted` : ""}, ${ws.length - verified} not verified.`, "");
 
   L.push("## Methodology and AI orchestration", "");
@@ -118,6 +120,9 @@ export function buildReport(i: StitchInput): { markdown: string; complete: boole
   const human = body.filter((e) => e.role === "human").map((e) => `#${e.seq} ${e.kind}`);
   L.push(`| Human interventions | ${human.length ? human.join(", ") : "none"} |`);
   L.push(`| Halts / kills | ${c("halt")} / ${c("kill")} |`);
+  const timed = ws.filter((w) => w.timing.time_to_solve_ms !== undefined);
+  L.push(`| Timing coverage | ${timed.length}/${ws.length} writeups have solve timings (frontmatter${timed.some((w) => w.timing.timing_source === "derived") ? ", derived timings marked" : ""}) |`);
+  if (timed.length) L.push(`| Time to solve (recorded) | ${timed.map((w) => `${w.slug}: ${formatDurationMs(w.timing.time_to_solve_ms)}${w.timing.timing_source === "derived" ? " (derived)" : ""}`).join("; ")} |`);
   if (i.config.runId) L.push(`| Run id | ${i.config.runId} |`);
   if (i.config.harnessVersion) L.push(`| Harness version | ${i.config.harnessVersion} |`);
   L.push("");

@@ -3,6 +3,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { redact } from "./artifacts";
 import { parseFrontmatter } from "./recall";
+import { formatDurationMs, isoTime, type ChallengeTiming } from "./report";
 
 export const MAX_WRITEUP_BYTES = 500_000; // sanity cap only; detail is preferred, shorten later if the contest needs it
 export const MAX_REPLAY_BYTES = 100_000;
@@ -19,7 +20,7 @@ export function slug(s: string): string {
 export interface WriteupInput {
   ctfDir: string; event: string; challenge: string; markdown: string; secrets: string[];
   verified: boolean; verifiedByValidator?: boolean; now: Date; eventsJsonl?: string;
-  appendices?: string;
+  appendices?: string; timing?: ChallengeTiming; runId?: string; harnessVersion?: string;
 }
 
 /** Writes 44-ctf/<event>/<challenge>/writeup.md as auto-draft. Never overwrites a human-reviewed file. */
@@ -39,13 +40,34 @@ export function writeWriteup(i: WriteupInput): { path: string } {
   // The scribe's own frontmatter is discarded: status/author/verified are stamped by the broker.
   // The broker writes the title and metadata table; a scribe-supplied H1 is dropped.
   const body = redact(parseFrontmatter(i.markdown).body, i.secrets).replace(/^\s*# [^\n]*\n+/, "").trim();
-  const fm = [
+  const fmLines = [
     "---", "type: note", "author: ai", `created: ${i.now.toISOString().slice(0, 10)}`, `event: ${slug(i.event)}`,
     `challenge: "${i.challenge.replace(/"/g, "'")}"`, "status: auto-draft", `verified: ${i.verified}`,
-    "provenance: \"written by the redcell scribe from the broker history; review before relying on it\"", "tags: [ctf, redcell]", "---", "",
-  ].join("\n");
+  ];
+  if (i.runId) fmLines.push(`run_id: ${i.runId}`);
+  if (i.harnessVersion) fmLines.push(`harness_version: ${i.harnessVersion}`);
+  if (i.timing) {
+    const t = i.timing;
+    if (t.run_started_at !== undefined) fmLines.push(`run_started_at: "${isoTime(t.run_started_at)}"`);
+    if (t.started_at !== undefined) fmLines.push(`started_at: "${isoTime(t.started_at)}"`);
+    if (t.first_task_at !== undefined) fmLines.push(`first_task_at: "${isoTime(t.first_task_at)}"`);
+    if (t.solved_at !== undefined) fmLines.push(`solved_at: "${isoTime(t.solved_at)}"`);
+    if (t.time_to_solve_ms !== undefined) fmLines.push(`time_to_solve_ms: ${t.time_to_solve_ms}`);
+    if (t.elapsed_ms !== undefined) fmLines.push(`elapsed_ms: ${t.elapsed_ms}`);
+    fmLines.push(`timing_source: ${t.timing_source}`);
+  }
+  fmLines.push("provenance: \"written by the redcell scribe from the broker history; review before relying on it\"", "tags: [ctf, redcell]", "---", "");
+  const fm = fmLines.join("\n");
+  const timingRows: string[] = [];
+  if (i.timing) {
+    const t = i.timing;
+    const source = t.timing_source === "derived" ? " (derived)" : "";
+    timingRows.push(`| Started | ${t.started_at !== undefined ? isoTime(t.started_at) : "not recorded"} |`);
+    timingRows.push(`| Solved | ${t.solved_at !== undefined ? isoTime(t.solved_at) : "not solved"} |`);
+    timingRows.push(`| Time to solve | ${t.time_to_solve_ms !== undefined ? `${formatDurationMs(t.time_to_solve_ms)}${source}` : "not solved"} |`);
+  }
   const head = [`# ${i.challenge.replace(/\n/g, " ")}`, "", "| Field | Value |", "|---|---|", `| Event | ${slug(i.event)} |`, `| Challenge | ${i.challenge.replace(/\|/g, "/")} |`,
-    `| Status | ${i.verified ? (i.verifiedByValidator === false ? "solved, human-promoted (not validator-verified)" : "solved, validator-verified") : "NOT verified (see Appendix A)"} |`, `| Written by | redcell scribe, from the broker history (auto-draft, unreviewed) |`, "", ""].join("\n");
+    `| Status | ${i.verified ? (i.verifiedByValidator === false ? "solved, human-promoted (not validator-verified)" : "solved, validator-verified") : "NOT verified (see Appendix A)"} |`, ...timingRows, `| Written by | redcell scribe, from the broker history (auto-draft, unreviewed) |`, "", ""].join("\n");
   const appx = i.appendices ? "\n" + redact(i.appendices, i.secrets).trim() + "\n" : "";
   fs.writeFileSync(file, fm + head + body + "\n" + appx);
   if (i.eventsJsonl !== undefined) fs.writeFileSync(path.join(dir, "events.jsonl"), redact(i.eventsJsonl, i.secrets));

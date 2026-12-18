@@ -14,6 +14,7 @@ if (!event) { console.error("usage: redcell-report <event>"); process.exit(2); }
 const baseRunDir = path.join(process.env.REDCELL_HOME ?? path.join(os.homedir(), ".redcell"), event);
 const cfgPath = path.join(baseRunDir, "config.json");
 const cfg = mergeConfig(defaultConfig(event), fs.existsSync(cfgPath) ? JSON.parse(fs.readFileSync(cfgPath, "utf8")) : {});
+if (process.env.REDCELL_CTF_DIR) cfg.ctfDir = process.env.REDCELL_CTF_DIR;
 // Post-run report rebuild works without a live broker, including from the newest archived run.
 const { dir: runDir, archive } = resolveLatestRunDir(baseRunDir);
 const store = new Store(path.join(runDir, "redcell.db"));

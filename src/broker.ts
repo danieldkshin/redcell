@@ -5,7 +5,7 @@ import { checkAttestation } from "./attest";
 import { buildCheckpoint, buildHistory } from "./checkpoint";
 import type { Recall } from "./recall";
 import { redact as redactSecrets } from "./artifacts";
-import { buildAppendices, lintWriteup } from "./report";
+import { buildAppendices, computeChallengeTiming, lintWriteup } from "./report";
 import { challengeWriteups, lintSummary, saveSummary, writeReport } from "./stitch";
 import { MAX_WRITEUP_BYTES, WriteupError, writeWriteup, writeReplay, saveAsset } from "./writeup";
 import type { Config } from "./config";
@@ -281,7 +281,8 @@ export class Broker {
     });
     if (issues.length) throw new BrokerError("bad_writeup", "fix these and resubmit: " + issues.join("; "));
     try {
-      const r = writeWriteup({ ctfDir: this.d.config.ctfDir, event: this.d.config.event, challenge, markdown: args.markdown, secrets: this.d.config.secrets, verified, verifiedByValidator, now: new Date(this.now()), eventsJsonl: jsonl, appendices: buildAppendices(this.d.store, this.d.config, challenge) });
+      const timing = computeChallengeTiming(this.d.store, challenge);
+      const r = writeWriteup({ ctfDir: this.d.config.ctfDir, event: this.d.config.event, challenge, markdown: args.markdown, secrets: this.d.config.secrets, verified, verifiedByValidator, now: new Date(this.now()), eventsJsonl: jsonl, appendices: buildAppendices(this.d.store, this.d.config, challenge), timing, runId: this.runId, harnessVersion: this.harnessVersion ?? this.d.config.harnessVersion });
       this.d.store.tx(() => {
         this.emit(BROKER, challenge, "state_change", { what: "writeup_written", detail: r.path });
         this.d.store.setMeta(`history_done:${challenge}`, String(this.d.store.lastSeq()));

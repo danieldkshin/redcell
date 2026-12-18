@@ -31,6 +31,67 @@ function sections(md: string): { sections: Section[]; fenceIssues: string[] } {
 
 export interface LintCtx { challenge: string; resolveArtifact(prefix: string): number; hasVerified: boolean }
 
+export interface ChallengeTiming {
+  run_started_at?: number;
+  started_at?: number;
+  first_task_at?: number;
+  solved_at?: number;
+  time_to_solve_ms?: number;
+  elapsed_ms?: number;
+  timing_source: "broker" | "derived";
+  verified_by?: "validator" | "human";
+}
+
+export function isoTime(ts?: number): string | undefined {
+  return ts !== undefined && Number.isFinite(ts) ? new Date(ts).toISOString() : undefined;
+}
+
+export function formatDurationMs(ms?: number): string {
+  if (ms === undefined || !Number.isFinite(ms)) return "not measured";
+  const v = Math.max(0, ms);
+  if (v < 1000) return `${Math.round(v)} ms`;
+  if (v < 60_000) return `${(v / 1000).toFixed(1)} s`;
+  if (v < 3_600_000) return `${(v / 60_000).toFixed(1)} min`;
+  return `${(v / 3_600_000).toFixed(1)} h`;
+}
+
+/** Per-challenge wall-clock timing from broker records. Solved time = first task/activity event -> last passing validation. */
+export function computeChallengeTiming(store: Store, challenge: string): ChallengeTiming {
+  const evs = store.events().filter((e) => e.challenge === challenge).map((e) => ({ ...e, b: JSON.parse(e.body) as any }));
+  const started = Number(store.getMeta("started_at"));
+  const run_started_at = Number.isFinite(started) && started > 0 ? started : undefined;
+  const started_at = evs[0]?.ts ?? run_started_at;
+  const first_task_at = evs.find((e) => e.kind === "task")?.ts;
+  let solved_at: number | undefined;
+  let verified_by: "validator" | "human" | undefined;
+  for (const e of evs) {
+    if (e.kind !== "validation" || e.b.result !== "pass") continue;
+    solved_at = e.ts;
+    verified_by = e.role === "human" ? "human" : "validator";
+  }
+  const last = evs[evs.length - 1]?.ts;
+  return {
+    run_started_at, started_at, first_task_at, solved_at,
+    time_to_solve_ms: solved_at !== undefined && started_at !== undefined ? Math.max(0, solved_at - started_at) : undefined,
+    elapsed_ms: last !== undefined && started_at !== undefined ? Math.max(0, last - started_at) : undefined,
+    timing_source: "broker", verified_by,
+  };
+}
+
+export interface TimingSummary {
+  started_at?: string;
+  first_task_at?: string;
+  solved_at?: string;
+  time_to_solve_ms?: number;
+  elapsed_ms?: number;
+  timing_source?: string;
+}
+
+export function timingFromFrontmatter(fm: Record<string, string>): TimingSummary {
+  const num = (k: string) => fm[k] !== undefined && fm[k] !== "" && Number.isFinite(Number(fm[k])) ? Number(fm[k]) : undefined;
+  return { started_at: fm.started_at, first_task_at: fm.first_task_at, solved_at: fm.solved_at, time_to_solve_ms: num("time_to_solve_ms"), elapsed_ms: num("elapsed_ms"), timing_source: fm.timing_source };
+}
+
 /** Returns a list of problems; empty means the body meets the spec. */
 export function lintWriteup(markdown: string, ctx: LintCtx): string[] {
   const issues: string[] = [];
@@ -112,6 +173,9 @@ export function buildAppendices(store: Store, cfg: Config, challenge: string): s
   out.push("", "## Appendix C: AI orchestration record", "", "| Item | Value |", "|---|---|");
   out.push(`| Roles and models | ${cfg.roles.map((r) => `${r.role} (${r.model})`).join(", ")} |`);
   out.push(`| Window | ${first ? new Date(first).toISOString() : "n/a"} to ${last ? new Date(last).toISOString() : "n/a"} |`);
+  const timing = computeChallengeTiming(store, challenge);
+  out.push(`| Time to solve | ${timing.time_to_solve_ms !== undefined ? `${formatDurationMs(timing.time_to_solve_ms)} (${timing.time_to_solve_ms} ms)` : "n/a (not verified)"} |`);
+  out.push(`| Timing source | ${timing.timing_source} |`);
   out.push(`| Commands dispatched / completed / uncertain | ${count("dispatch")} / ${count("attempt", (b) => b.state === "completed")} / ${count("attempt", (b) => b.state === "uncertain")} |`);
   out.push(`| Validator runs: pass / fail / inconclusive | ${count("validation", (b) => b.result === "pass")} / ${count("validation", (b) => b.result === "fail")} / ${count("validation", (b) => b.result === "inconclusive")} |`);
   out.push(`| Loop-breaker trips / escalations | ${count("breaker")} / ${count("escalate")} |`);
