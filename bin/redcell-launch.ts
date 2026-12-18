@@ -11,6 +11,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { sandboxUp, proxyUp, sandboxDown, DEFAULT_IMAGE } from "../src/sandbox";
 import type { Destination } from "../src/proxy";
+import { defaultConfig, mergeConfig, preflightBriefIssues } from "../src/config";
 import { readLaunchRecord } from "../src/launch";
 import { hasLiveBroker } from "../src/lock";
 import { harnessVersion } from "../src/harness";
@@ -134,7 +135,21 @@ function panes(): Record<string, string> {
     cur.briefRunId = runId;
     cur.runId = runId;
     cur.harnessVersion = harnessVersion(repo);
+    cur.firstLaunchedAt = cur.firstLaunchedAt ?? Date.now();
     fs.writeFileSync(cfgFile, JSON.stringify(cur, null, 2), { mode: 0o600 });
+  }
+}
+
+// Preflight gate: refuse to spend model/API budget on an incomplete brief or unreadable media.
+{
+  const cfgFile = path.join(runDir, "config.json");
+  const checkCfg = mergeConfig(defaultConfig(event), fs.existsSync(cfgFile) ? JSON.parse(fs.readFileSync(cfgFile, "utf8")) : {});
+  const issues = preflightBriefIssues(checkCfg, { challenge });
+  if (issues.length) {
+    console.error("[redcell] preflight failed:");
+    for (const issue of issues) console.error(`  - ${issue}`);
+    if (!dry) process.exit(2);
+    console.error("[redcell] (dry-run continuing; fix before launch)");
   }
 }
 const ctfDir = process.env.REDCELL_CTF_DIR;

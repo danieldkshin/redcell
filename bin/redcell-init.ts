@@ -61,8 +61,14 @@ const cfg = {
   ...existing,
   event,
   challenge,
-  allowlist: [{ host, port }],
+  allowlist: [...(existing.allowlist ?? []), { host, port }].filter((x: any, i: number, arr: any[]) => i === arr.findIndex((y: any) => (typeof y === "string" ? y : y?.host) === (typeof x === "string" ? x : x?.host) && (typeof y === "string" ? 0 : y?.port) === (typeof x === "string" ? 0 : x?.port))),
   taskDescription: autoDesc,
+  goalPattern: existing.goalPattern ?? "",
+  goalPatternMode: existing.goalPatternMode ?? "substring",
+  goalRejectPattern: existing.goalRejectPattern ?? "",
+  mediaReviewed: existing.mediaReviewed ?? false,
+  candidateCap: existing.candidateCap ?? 5,
+  heartbeatMs: existing.heartbeatMs ?? 30000,
   submissionAccept: existing.submissionAccept ?? "",
   secrets: [...new Set([...(existing.secrets ?? []), ...urlSecrets])],
 };
@@ -76,5 +82,6 @@ if (!cfg.submissionAccept) {
   console.log(`  submissionAccept: (empty) — set this to the server's success string if you know it:`);
   console.log(`    edit ${cfgFile}`);
 }
+console.log(`  preflight: set goalPattern (win response/flag substring), transcribe any screenshots/media into taskDescription and set mediaReviewed=true; add every target host to allowlist/taskDescription before launch.`);
 console.log(`\nReady. Launch with:`);
-console.log(`  redcell-launch ${event} ${challenge}`);
+console.log(`  redcell-launch ${event} ${challenge} --keep-operator`);

@@ -43,7 +43,7 @@ test("writeup and report record broker timing: started, first task, solved, time
   const rtext = fs.readFileSync(`${fs.realpathSync(dir)}/${rep.path}`, "utf8");
   expect(rtext).toContain("| [web-1](#web-1) | solved, validator-verified | 5.0 s |");
   expect(rtext).toContain("| Timing coverage | 1/1 writeups have solve timings (frontmatter) |");
-  expect(rtext).toContain("| Time to solve (recorded) | web-1: 5.0 s |");
+  expect(rtext).toContain("| Time to solve (recorded) | web-1: 5.0 s (total wall 5.0 s) |");
   fs.rmSync(dir, { recursive: true });
 });
 

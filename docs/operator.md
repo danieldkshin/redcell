@@ -52,17 +52,28 @@ Example:
 ```bash
 redcell-init 2026-11-holiday-hack-challenge 5n4ck3y "https://snackey.2026.../?..." "Vending machine — get the ticket code and vend a badge"
 ```
-This writes `~/.redcell/<event>-<challenge>/config.json` with the allowlist (host extracted from URL) and a `taskDescription`. Re-running is safe — it merges with an existing config.
+This writes `~/.redcell/<event>-<challenge>/config.json` with the allowlist (hosts merged from existing + URL), `taskDescription`, challenge slug, default `candidateCap`/`heartbeatMs`, and preflight fields (`goalPattern`, `mediaReviewed: false`). Re-running is safe — it merges with an existing config. You must fill the preflight fields (see below) before launch.
+
+### Preflight the brief (fail-closed)
+`redcell-launch` refuses to start unless the operator preflight passes (`preflightBriefIssues` in `src/config.ts`):
+- `challenge` must be set to the configured canonical challenge slug (this is pinned on every task/writeup; URL query names cannot mint new challenges).
+- `taskDescription` must contain the full challenge description/ticket text (at least 80 chars), name the configured challenge slug, and include every allowlisted target host (e.g. both the machine and the maintenance console).
+- `goalPattern` (plus optional `goalPatternMode`: `substring`/`regex`, and optional `goalRejectPattern`) must describe the actual win condition artifact (e.g. `"action":"vend"`). Only a goal-level validation can mark a challenge verified/solved; sub-claim validations stay notes/leads.
+- `mediaReviewed` must be `true`: transcribe screenshots/images into `taskDescription` first, or ask for an OCR/vision tool. If roles later hit unreadable media or missing context they must stop and call `redcell_escalate`; don't OCR-hack or guess.
+- `candidateCap` (> 0) bounds failed denied/INVALID-CODE candidate attempts per task and trips a breaker/escalation at the cap.
+- `heartbeatMs` (> 0) emits periodic broker heartbeat events for ~30s progress monitoring.
 
 ### Write a good taskDescription
 This is the most important operator input. The captain and all specialists see it in every checkpoint. A weak brief = wasted attempts.
 
 **Always include:**
-- Full challenge URL with all query params
+- Full challenge description and ticket/item/NPC text
+- Full URLs for every terminal/host (machine + any maintenance console) with all query params; add every host to the allowlist
 - Proxy line: `Proxy: http://proxy:3128 (use -x http://proxy:3128 in every curl)`
-- The win condition in one sentence ("server returns `{action:'vend'}` → badge drops")
+- The win condition in one sentence and matching `goalPattern` ("server returns `{action:'vend'}` → badge drops")
 - Any known codes, tokens, or secrets (e.g. "ticket code is 1337")
 - The step-by-step flow if you know it
+- Screenshot/image transcription in the brief or explicit `mediaReviewed: true` after checking there are none
 
 **Example of a good brief:**
 ```
@@ -85,8 +96,10 @@ Save both full responses (-i) as artifacts. Post finding with both hashes.
 
 ### Launch
 ```bash
-redcell-launch <event> <challenge-slug>
+redcell-launch <event> <challenge-slug> --keep-operator
 ```
+`redcell-launch` runs the preflight gate before spending any model/API budget; incomplete context, unreadable-media flags, missing goalPattern or challenge-slug mismatch abort launch.
+
 When launching from an operator pane that must stay alive (for example the standing operator session in the `Redcell` workspace), pass `--keep-operator` (or set `REDCELL_KEEP_OPERATOR=1`): the broker, control tail, and four role sessions start in their panes, while the operator pane is left untouched. `redcell-launch` expects the role/broker/control panes to be available shell panes; exit idle standing Pi panes first if they are occupying those slots.
 
 If a previous run was killed or left a stale crash lock, the dir is archived to `_versions/<timestamp>` and config is preserved; the new run gets a fresh run id and tokens. The captain gets a nudge 1 second after session start and self-starts. Broker-managed roles use fresh run-scoped sessions under the run dir; standing team sessions in `sessions/<role>/` are not mixed into runs. See section 0 for the manual team-session resume procedure.
@@ -108,7 +121,9 @@ If a previous run was killed or left a stale crash lock, the dir is archived to 
 - **Brief versioning:** fresh launches increment `briefVersion`, record `briefRunId`, and archive older `taskDescription` text under `briefHistory` (shown as historical in checkpoints).
 - **Provenance/checkpoint:** checkpoints include run id, brief version, validator vs human-promoted provenance, pending approval expiry, saved assets, observed target rate-limit/backoff state, dead-end hypotheses and a broker-authored next action.
 - **Post-run access:** `REDCELL_CTF_DIR=<vault>/44-ctf bun bin/redcell-report.ts <event>-<challenge>` rebuilds from the newest live or `_versions/<ts>` run dir with no broker running (the env override beats a stale `ctfDir` saved in old run configs); `src/session-audit.ts` resolves archived runs.
-- **Solve timing:** writeups carry `run_id`, `harness_version`, `started_at`, `first_task_at`, `solved_at`, `time_to_solve_ms`, `elapsed_ms`, and `timing_source` (`broker` or `derived` for backfilled records); report results table and Appendix C show the recorded solve time and timing coverage.
+- **Solve timing/provenance:** writeups carry `run_id`, `harness_version`, `first_launched_at`, `started_at`, `first_task_at`, `solved_at`, `time_to_solve_ms`, `elapsed_ms`, `total_wall_ms`, and `timing_source` (`broker` or `derived` for backfilled records); report results table and Appendix C show solve time, total wall from first launch, timing coverage, operator interventions, escalations, duplicate findings suppressed, and media stops.
+- **Goal gate + finding hygiene:** sub-claim validation never marks a challenge solved; verified writeups require a goal artifact matching `goalPattern` (or a human promotion), duplicate findings are suppressed, and contradictory evidence (`goalRejectPattern`) blocks completion.
+- **Escalation/heartbeat:** roles can post `redcell_escalate` (`unreadable_media|missing_context|blocked|candidate_cap`); broker emits heartbeat events when `heartbeatMs > 0`; candidate-cap trips emit breaker/escalation events.
 - **Scribe guardrail:** `redcell_write_writeup` fails with `history_incomplete` until the scribe has paged `redcell_history` to its final page (`more=false`).
 - **Redaction minimum:** `redcell-init` adds URL `tokens`/`dna` values to config `secrets`; config merging also auto-extracts them from the brief.
 
@@ -116,12 +131,16 @@ If a previous run was killed or left a stale crash lock, the dir is archived to 
 
 ## 2. Monitoring a run
 
-### Quick status
+### Operator cadence (~30 seconds)
+Give the user a concise progress update roughly every 30 seconds: elapsed time, run state, tasks/attempts, findings, blockers, cost if known, and next action. **Monitor and escalate, do not solve for the roles.** Stay in the real `Redcell` workspace (`--keep-operator`); log operator interventions/steering with `redcell-human <run> note "<text>"` so they count in telemetry.
+
+### Quick status / progress
 ```bash
 redcell-status <event>-<challenge>
-# e.g.: redcell-status 2026-11-holiday-hack-challenge-5n4ck3y
+redcell-human <event>-<challenge> progress   # compact snapshot: elapsed, tasks, findings, escalations, heartbeat, next_action
+# e.g.: redcell-human 2026-11-holiday-hack-challenge-5n4ck3y progress
 ```
-Shows: halted/killed/captain_down flags, all tasks (state/attempts/trips), active leases, findings (verified vs unverified), pending approvals.
+`status` shows halted/killed/captain_down flags, tasks (state/attempts/trips), active leases, findings, pending approvals, escalations, and operator interventions. `progress` is the lightweight 30-second operator view.
 
 ### Watch the event feed
 The **control** pane in herdr shows the live event stream. Key things to watch:
@@ -153,6 +172,11 @@ PYEOF
 ---
 
 ## 3. Operator actions
+
+### Log an operator intervention/steering note
+```bash
+redcell-human <run> note "relayed console URL from user; told team to stop blind guesses"
+```
 
 ### Approve / reject a specialist's out-of-scope request
 When a specialist tries a command outside the allowlist, they post an `approval-request`. The captain usually handles these; escalations come to you.
@@ -187,6 +211,9 @@ Stops all Pi sessions, removes sandbox containers, records a kill event. The nex
 | `broker breaker` on the same command 3× | Captain should reassign; if captain_down, kill and relaunch |
 | 403 on a known-correct code | May be rate-limited; kill, wait, relaunch with a cookie-jar step and a 5–30s delay between steps |
 | `artifact_bytes` growing fast with no findings | Specialists are looping — read recent artifacts, then kill and add specific guidance to the brief |
+| Escalation: `unreadable_media` / `missing_context` | Stop the run; ask the user for text/transcription or provide an OCR/vision tool; update brief/config and relaunch |
+| Repeated failed/denied candidates or candidate_cap breaker | Do not keep guessing; inspect the missing clue/URL, cap attempts, ask user for context or reassign |
+| Heartbeat shows no progress/escalations | Surface blocker to user immediately; update brief or kill/relaunch |
 | Scribe blocked (`ENOENT /Users/...`) | Known issue — `REDCELL_CTF_DIR` doesn't reach the scribe's Pi session; writeup is saved to wrong path. Workaround: set it correctly in config or ignore and copy the writeup manually after the run |
 
 ---

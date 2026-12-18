@@ -1,0 +1,86 @@
+import { expect, test } from "bun:test";
+import * as fs from "node:fs";
+import { defaultConfig, mergeConfig, preflightBriefIssues } from "../src/config";
+import { goodWriteup, harness } from "./helpers";
+
+test("preflight brief gate requires full context, goal pattern, reviewed media, and bounds", () => {
+  const base = defaultConfig("2026-11-holiday-hack-challenge");
+  expect(preflightBriefIssues(base).length).toBeGreaterThan(0);
+  const cfg = mergeConfig(base, {
+    challenge: "5n4ck3y",
+    allowlist: [{ host: "snackey.example", port: 443 }] as any,
+    taskDescription: "Challenge: 5n4ck3y. Full challenge description and ticket text. Target: https://snackey.example/?id=12345678-1234-1234-1234-123456789abc with maintenance console details.",
+    goalPattern: '"action":"vend"',
+    mediaReviewed: true,
+    candidateCap: 5,
+    heartbeatMs: 30000,
+  });
+  expect(preflightBriefIssues(cfg, { challenge: "5n4ck3y" })).toEqual([]);
+  expect(preflightBriefIssues(cfg, { challenge: "termSnackey" })).toContain('launch challenge "termSnackey" does not match configured challenge "5n4ck3y"');
+});
+
+test("challenge slug is pinned; goal-level completion gates verified writeups; duplicate findings are suppressed", async () => {
+  const dir = fs.mkdtempSync("/tmp/rc-retro-");
+  const h = harness({ ctfDir: dir, event: "hh-test", challenge: "5n4ck3y", goalPattern: '"action":"vend"' });
+  expect(await h.code(h.call("captain", "post", { kind: "task", body: { goal: "g", assignee: "specialist-1", challenge: "termSnackey" } }))).toBe("challenge_mismatch");
+  await h.assign("specialist-1", "5n4ck3y");
+  const r1 = await h.call("specialist-1", "exec", { command: "echo recon" });
+  const f1 = await h.call("specialist-1", "post", { kind: "finding", body: { claim: "recon only", evidence: [r1.artifact] } });
+  await h.call("captain", "validate", { finding_id: f1.finding_id, validator: "output_match", params: { artifact: r1.artifact, pattern: "out:echo" } });
+  const dup = await h.call("specialist-1", "post", { kind: "finding", body: { claim: "recon only", evidence: [r1.artifact] } });
+  expect(dup.duplicate).toBe(true);
+  expect(dup.finding_id).toBe(f1.finding_id);
+  await h.call("scribe", "history", { challenge: "5n4ck3y", limit: 200 });
+  const w1 = await h.call("scribe", "write_writeup", { challenge: "5n4ck3y", markdown: goodWriteup(r1.artifact, { tldr: "Not solved: only recon evidence was validated." }) });
+  expect(w1.verified).toBe(false);
+  expect(fs.readFileSync(`${fs.realpathSync(dir)}/${w1.path}`, "utf8")).toContain("| Status | NOT verified (see Appendix A) |");
+
+  h.executor.respond = () => ({ stdout: '{"ok":true,"action":"vend"}', stderr: "", exit: 0, timedOut: false });
+  const r2 = await h.call("specialist-1", "exec", { command: "curl /api/panel/code" });
+  const f2 = await h.call("specialist-1", "post", { kind: "finding", body: { claim: "vend achieved", evidence: [r2.artifact] } });
+  await h.call("captain", "validate", { finding_id: f2.finding_id, validator: "output_match", params: { artifact: r2.artifact, pattern: '"action":"vend"' } });
+  await h.call("scribe", "history", { challenge: "5n4ck3y", limit: 200 });
+  const w2 = await h.call("scribe", "write_writeup", { challenge: "5n4ck3y", markdown: goodWriteup(r2.artifact) });
+  expect(w2.verified).toBe(true);
+  expect(fs.readFileSync(`${fs.realpathSync(dir)}/${w2.path}`, "utf8")).toContain("| Status | solved, validator-verified |");
+  fs.rmSync(dir, { recursive: true });
+});
+
+test("escalations, operator notes/progress, heartbeat, candidate cap, and total-wall timing are recorded", async () => {
+  const dir = fs.mkdtempSync("/tmp/rc-retro-");
+  const h = harness({ ctfDir: dir, event: "hh-test", candidateCap: 2, heartbeatMs: 30000, repeatCap: 0, firstLaunchedAt: 900_000 });
+  await h.assign("specialist-1", "web-1");
+  const esc = await h.call("specialist-1", "post", { kind: "escalation", body: { kind: "unreadable_media", reason: "cannot read screenshot; need transcription" } });
+  expect(esc.seq).toBeGreaterThan(0);
+  expect(h.notifier.msgs.some((m) => m.includes("redcell escalation"))).toBe(true);
+  const note = h.broker.adminNote("operator relayed challenge text");
+  expect(note.logged).toBe(true);
+  h.clock.t = 1_030_000;
+  h.broker.tick();
+  const progress = h.broker.adminProgress();
+  expect(progress.escalations.count).toBeGreaterThanOrEqual(1);
+  expect(progress.operator_interventions).toBeGreaterThanOrEqual(1);
+  expect(progress.last_heartbeat).toBeTruthy();
+
+  h.executor.respond = () => ({ stdout: '{"ok":false,"action":"deny","message":"INVALID CODE"}', stderr: "", exit: 0, timedOut: false });
+  await h.call("specialist-1", "exec", { command: "curl candidate-1" });
+  expect(await h.code(h.call("specialist-1", "exec", { command: "curl candidate-2" }))).toBe("breaker_tripped");
+  const events = h.store.events().map((e) => ({ ...e, b: JSON.parse(e.body) }));
+  expect(events.some((e) => e.kind === "breaker" && e.b.breaker === "candidate_cap")).toBe(true);
+  expect(events.some((e) => e.kind === "escalate" && /candidate/.test(e.b.reason))).toBe(true);
+
+  // Total wall uses firstLaunchedAt while time_to_solve uses challenge activity start.
+  const h2 = harness({ ctfDir: dir, event: "hh-test", firstLaunchedAt: 900_000 });
+  await h2.assign("specialist-1", "web-1");
+  h2.clock.t = 1_001_000;
+  const r = await h2.call("specialist-1", "exec", { command: "id" });
+  h2.clock.t = 1_005_000;
+  const f = await h2.call("specialist-1", "post", { kind: "finding", body: { claim: "id", evidence: [r.artifact] } });
+  await h2.call("captain", "validate", { finding_id: f.finding_id, validator: "output_match", params: { artifact: r.artifact, pattern: "out:id" } });
+  await h2.call("scribe", "history", { challenge: "web-1", limit: 200 });
+  const w = await h2.call("scribe", "write_writeup", { challenge: "web-1", markdown: goodWriteup(r.artifact) });
+  const text = fs.readFileSync(`${fs.realpathSync(dir)}/${w.path}`, "utf8");
+  expect(text).toContain("total_wall_ms: 105000");
+  expect(text).toContain("| Total wall (first launch) | 1.8 min |");
+  fs.rmSync(dir, { recursive: true });
+});

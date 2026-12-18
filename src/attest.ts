@@ -13,7 +13,7 @@ export interface ClientAttestation {
 
 const COMMON = [
   "redcell_status", "redcell_checkpoint", "redcell_history", "redcell_artifact",
-  "redcell_recall", "redcell_note",
+  "redcell_recall", "redcell_note", "redcell_escalate",
 ];
 const CAPTAIN = [...COMMON, "redcell_validate", "redcell_assign", "redcell_decide", "redcell_abandon"];
 const SPECIALIST = [

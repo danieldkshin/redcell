@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import type { Config } from "./config";
 import { parseFrontmatter } from "./recall";
-import { formatDurationMs, timingFromFrontmatter, type TimingSummary } from "./report";
+import { computeRunTelemetry, formatDurationMs, timingFromFrontmatter, type TimingSummary } from "./report";
 import type { Store } from "./store";
 import { slug } from "./writeup";
 
@@ -120,9 +120,13 @@ export function buildReport(i: StitchInput): { markdown: string; complete: boole
   const human = body.filter((e) => e.role === "human").map((e) => `#${e.seq} ${e.kind}`);
   L.push(`| Human interventions | ${human.length ? human.join(", ") : "none"} |`);
   L.push(`| Halts / kills | ${c("halt")} / ${c("kill")} |`);
+  const telemetry = computeRunTelemetry(i.store);
+  L.push(`| Operator interventions (human events) | ${telemetry.operator_interventions} |`);
+  L.push(`| Escalations / media stops | ${telemetry.escalations} / ${telemetry.media_stops} |`);
+  L.push(`| Duplicate findings suppressed / heartbeats | ${telemetry.duplicates_suppressed} / ${telemetry.heartbeats} |`);
   const timed = ws.filter((w) => w.timing.time_to_solve_ms !== undefined);
   L.push(`| Timing coverage | ${timed.length}/${ws.length} writeups have solve timings (frontmatter${timed.some((w) => w.timing.timing_source === "derived") ? ", derived timings marked" : ""}) |`);
-  if (timed.length) L.push(`| Time to solve (recorded) | ${timed.map((w) => `${w.slug}: ${formatDurationMs(w.timing.time_to_solve_ms)}${w.timing.timing_source === "derived" ? " (derived)" : ""}`).join("; ")} |`);
+  if (timed.length) L.push(`| Time to solve (recorded) | ${timed.map((w) => `${w.slug}: ${formatDurationMs(w.timing.time_to_solve_ms)}${w.timing.timing_source === "derived" ? " (derived)" : ""}${w.timing.total_wall_ms !== undefined ? ` (total wall ${formatDurationMs(w.timing.total_wall_ms)})` : ""}`).join("; ")} |`);
   if (i.config.runId) L.push(`| Run id | ${i.config.runId} |`);
   if (i.config.harnessVersion) L.push(`| Harness version | ${i.config.harnessVersion} |`);
   L.push("");

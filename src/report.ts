@@ -33,11 +33,13 @@ export interface LintCtx { challenge: string; resolveArtifact(prefix: string): n
 
 export interface ChallengeTiming {
   run_started_at?: number;
+  first_launched_at?: number;
   started_at?: number;
   first_task_at?: number;
   solved_at?: number;
   time_to_solve_ms?: number;
   elapsed_ms?: number;
+  total_wall_ms?: number;
   timing_source: "broker" | "derived";
   verified_by?: "validator" | "human";
 }
@@ -56,11 +58,12 @@ export function formatDurationMs(ms?: number): string {
 }
 
 /** Per-challenge wall-clock timing from broker records. Solved time = first task/activity event -> last passing validation. */
-export function computeChallengeTiming(store: Store, challenge: string): ChallengeTiming {
+export function computeChallengeTiming(store: Store, challenge: string, opts: { firstStartedAt?: number } = {}): ChallengeTiming {
   const evs = store.events().filter((e) => e.challenge === challenge).map((e) => ({ ...e, b: JSON.parse(e.body) as any }));
   const started = Number(store.getMeta("started_at"));
   const run_started_at = Number.isFinite(started) && started > 0 ? started : undefined;
   const started_at = evs[0]?.ts ?? run_started_at;
+  const first_launched_at = Number.isFinite(opts.firstStartedAt) && (opts.firstStartedAt as number) > 0 ? opts.firstStartedAt : run_started_at;
   const first_task_at = evs.find((e) => e.kind === "task")?.ts;
   let solved_at: number | undefined;
   let verified_by: "validator" | "human" | undefined;
@@ -71,25 +74,28 @@ export function computeChallengeTiming(store: Store, challenge: string): Challen
   }
   const last = evs[evs.length - 1]?.ts;
   return {
-    run_started_at, started_at, first_task_at, solved_at,
+    run_started_at, first_launched_at, started_at, first_task_at, solved_at,
     time_to_solve_ms: solved_at !== undefined && started_at !== undefined ? Math.max(0, solved_at - started_at) : undefined,
     elapsed_ms: last !== undefined && started_at !== undefined ? Math.max(0, last - started_at) : undefined,
+    total_wall_ms: solved_at !== undefined && first_launched_at !== undefined ? Math.max(0, solved_at - first_launched_at) : undefined,
     timing_source: "broker", verified_by,
   };
 }
 
 export interface TimingSummary {
   started_at?: string;
+  first_launched_at?: string;
   first_task_at?: string;
   solved_at?: string;
   time_to_solve_ms?: number;
   elapsed_ms?: number;
+  total_wall_ms?: number;
   timing_source?: string;
 }
 
 export function timingFromFrontmatter(fm: Record<string, string>): TimingSummary {
   const num = (k: string) => fm[k] !== undefined && fm[k] !== "" && Number.isFinite(Number(fm[k])) ? Number(fm[k]) : undefined;
-  return { started_at: fm.started_at, first_task_at: fm.first_task_at, solved_at: fm.solved_at, time_to_solve_ms: num("time_to_solve_ms"), elapsed_ms: num("elapsed_ms"), timing_source: fm.timing_source };
+  return { started_at: fm.started_at, first_launched_at: fm.first_launched_at, first_task_at: fm.first_task_at, solved_at: fm.solved_at, time_to_solve_ms: num("time_to_solve_ms"), elapsed_ms: num("elapsed_ms"), total_wall_ms: num("total_wall_ms"), timing_source: fm.timing_source };
 }
 
 /** Returns a list of problems; empty means the body meets the spec. */
@@ -139,12 +145,34 @@ export function lintWriteup(markdown: string, ctx: LintCtx): string[] {
 
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n) + "…[truncated]" : s);
 
+export interface RunTelemetry {
+  operator_interventions: number;
+  escalations: number;
+  media_stops: number;
+  duplicates_suppressed: number;
+  heartbeats: number;
+}
+
+/** Broker-recorded operator/escalation telemetry for honest reports. */
+export function computeRunTelemetry(store: Store): RunTelemetry {
+  const events = store.events().map((e) => ({ ...e, b: JSON.parse(e.body) as any }));
+  const isHeartbeat = (e: any) => e.kind === "state_change" && e.b.what === "heartbeat";
+  const isDup = (e: any) => e.kind === "state_change" && e.b.what === "duplicate_finding_suppressed";
+  return {
+    operator_interventions: events.filter((e) => e.role === "human").length,
+    escalations: events.filter((e) => e.kind === "escalation" || e.kind === "escalate").length,
+    media_stops: events.filter((e) => e.kind === "escalation" && /unreadable_media|missing_context/i.test(`${e.b.kind} ${e.b.reason ?? ""}`)).length,
+    duplicates_suppressed: events.filter(isDup).length,
+    heartbeats: events.filter(isHeartbeat).length,
+  };
+}
+
 /** Deterministic appendices from SQLite: the scribe cannot write or alter these. */
 export function buildAppendices(store: Store, cfg: Config, challenge: string): string {
   const evs = store.events().filter((e) => e.challenge === challenge).map((e) => ({ ...e, b: JSON.parse(e.body) as any }));
   const out: string[] = [];
 
-  out.push("## Appendix A: Verification record", "", "Written by the broker from its records. Only a core validator or a named human can set a finding to verified.", "");
+  out.push("## Appendix A: Verification record", "", "Stamped by the broker from its records. Only a core validator or a named human can set a finding to verified.", "");
   out.push("| Finding | State | Claim | Last check | Evidence |", "|---|---|---|---|---|");
   const findings = store.db.query("SELECT id, state, claim, evidence FROM findings WHERE challenge=? ORDER BY id").all(challenge) as any[];
   if (findings.length === 0) out.push("| (none) | | | | |");
@@ -173,9 +201,13 @@ export function buildAppendices(store: Store, cfg: Config, challenge: string): s
   out.push("", "## Appendix C: AI orchestration record", "", "| Item | Value |", "|---|---|");
   out.push(`| Roles and models | ${cfg.roles.map((r) => `${r.role} (${r.model})`).join(", ")} |`);
   out.push(`| Window | ${first ? new Date(first).toISOString() : "n/a"} to ${last ? new Date(last).toISOString() : "n/a"} |`);
-  const timing = computeChallengeTiming(store, challenge);
+  const timing = computeChallengeTiming(store, challenge, { firstStartedAt: cfg.firstLaunchedAt });
   out.push(`| Time to solve | ${timing.time_to_solve_ms !== undefined ? `${formatDurationMs(timing.time_to_solve_ms)} (${timing.time_to_solve_ms} ms)` : "n/a (not verified)"} |`);
+  if (timing.total_wall_ms !== undefined) out.push(`| Total wall (first launch → solved) | ${formatDurationMs(timing.total_wall_ms)} (${timing.total_wall_ms} ms) |`);
   out.push(`| Timing source | ${timing.timing_source} |`);
+  const telemetry = computeRunTelemetry(store);
+  out.push(`| Operator interventions / escalations | ${telemetry.operator_interventions} / ${telemetry.escalations} |`);
+  out.push(`| Duplicate findings suppressed / media stops | ${telemetry.duplicates_suppressed} / ${telemetry.media_stops} |`);
   out.push(`| Commands dispatched / completed / uncertain | ${count("dispatch")} / ${count("attempt", (b) => b.state === "completed")} / ${count("attempt", (b) => b.state === "uncertain")} |`);
   out.push(`| Validator runs: pass / fail / inconclusive | ${count("validation", (b) => b.result === "pass")} / ${count("validation", (b) => b.result === "fail")} / ${count("validation", (b) => b.result === "inconclusive")} |`);
   out.push(`| Loop-breaker trips / escalations | ${count("breaker")} / ${count("escalate")} |`);

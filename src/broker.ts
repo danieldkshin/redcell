@@ -7,7 +7,7 @@ import type { Recall } from "./recall";
 import { redact as redactSecrets } from "./artifacts";
 import { buildAppendices, computeChallengeTiming, lintWriteup } from "./report";
 import { challengeWriteups, lintSummary, saveSummary, writeReport } from "./stitch";
-import { MAX_WRITEUP_BYTES, WriteupError, writeWriteup, writeReplay, saveAsset } from "./writeup";
+import { MAX_WRITEUP_BYTES, WriteupError, slug, writeWriteup, writeReplay, saveAsset } from "./writeup";
 import type { Config } from "./config";
 import { canonical, sha256 } from "./hash";
 import { checkBody, KINDS, NEEDS_LEASE, ROLE_KINDS, roleClass } from "./kinds";
@@ -45,6 +45,7 @@ export class Broker {
   readonly runId: string;
   readonly harnessVersion?: string;
   private escalatedApprovals = false;
+  private lastHeartbeatAt = 0;
 
   constructor(private d: BrokerDeps) {
     this.now = d.now ?? d.store.now;
@@ -58,6 +59,7 @@ export class Broker {
     if (this.harnessVersion && !savedHarness) d.store.setMeta("harness_version", this.harnessVersion);
     this.startedAt = Number(d.store.getMeta("started_at") ?? this.now());
     if (!d.store.getMeta("started_at")) d.store.setMeta("started_at", String(this.startedAt));
+    this.lastHeartbeatAt = this.startedAt;
     this.captainLastSeen = this.now();
     const saved = d.store.getMeta("token_hashes");
     if (saved && d.store.getMeta("revoked") !== "1") {
@@ -135,6 +137,51 @@ export class Broker {
     const n = Number(this.d.store.getMeta("counter_" + prefix) ?? 0) + 1;
     this.d.store.setMeta("counter_" + prefix, String(n));
     return `${prefix}${n}`;
+  }
+
+  /** Pin every task/record to the configured challenge slug; URL query names must not mint new challenges. */
+  private checkChallenge(challenge: string): void {
+    const want = this.d.config.challenge?.trim();
+    if (!want) return;
+    let got: string, wantSlug: string;
+    try { got = slug(challenge); wantSlug = slug(want); } catch { throw new BrokerError("challenge_mismatch", `invalid challenge slug "${challenge}"`); }
+    if (got !== wantSlug) throw new BrokerError("challenge_mismatch", `challenge "${challenge}" does not match configured challenge "${want}"`);
+  }
+
+  private artifactMatches(hash: string, pattern: string, mode: "substring" | "regex" = "substring"): boolean {
+    if (!pattern) return false;
+    try {
+      const text = new TextDecoder().decode(this.d.artifacts.getRaw(hash));
+      return mode === "regex" ? new RegExp(pattern).test(text) : text.includes(pattern);
+    } catch { return false; }
+  }
+
+  /** Challenge completion is a goal-level check, separate from sub-claim evidence validation. */
+  private challengeGoalStatus(challenge: string): { verified: boolean; verifiedByValidator: boolean } {
+    const rows = this.all<{ id: number; evidence: string }>("SELECT id, evidence FROM findings WHERE challenge=? AND state='verified'", challenge);
+    if (!rows.length) return { verified: false, verifiedByValidator: false };
+    const validations = this.d.store.events().filter((e) => e.challenge === challenge && e.kind === "validation").map((e) => ({ ...e, b: JSON.parse(e.body) as any }));
+    const pattern = this.d.config.goalPattern?.trim() ?? "";
+    const mode = this.d.config.goalPatternMode ?? "substring";
+    const reject = this.d.config.goalRejectPattern?.trim() ?? "";
+    let human = false;
+    let validator = false;
+    for (const row of rows) {
+      const passes = validations.filter((e) => Number(e.b.finding_id) === row.id && e.b.result === "pass");
+      if (!passes.length) continue;
+      let evidence: string[] = [];
+      try { evidence = JSON.parse(row.evidence); } catch { /* */ }
+      if (reject && evidence.some((h) => this.artifactMatches(h, reject, mode))) continue; // contradictory/failed evidence blocks completion
+      if (passes.some((e) => e.role === "human")) { human = true; continue; }
+      if (!pattern) { validator = true; continue; }
+      const matched = passes.some((e) => {
+        const receiptHash = String(e.b.receipt?.artifact_sha256 ?? "");
+        const paramsHash = String(e.b.receipt?.params?.artifact ?? "");
+        return (!!receiptHash && this.artifactMatches(receiptHash, pattern, mode)) || (!!paramsHash && this.artifactMatches(paramsHash, pattern, mode));
+      });
+      if (matched) validator = true;
+    }
+    return { verified: human || validator, verifiedByValidator: validator };
   }
 
   halt(reason: string): void {
@@ -261,17 +308,15 @@ export class Broker {
     if (roleClass(id.role) !== "scribe") throw new BrokerError("forbidden", "only the scribe writes writeups");
     const challenge = String(args.challenge ?? "");
     if (!challenge || typeof args.markdown !== "string") throw new BrokerError("bad_args", "challenge and markdown required");
+    this.checkChallenge(challenge);
     const known = this.q("SELECT 1 FROM events WHERE challenge=? LIMIT 1", challenge);
     if (!known) throw new BrokerError("bad_ref", "unknown challenge");
     const challengeTail = this.q<{ s: number }>("SELECT COALESCE(MAX(seq),0) AS s FROM events WHERE challenge=?", challenge)!.s;
     const historyDone = Number(this.d.store.getMeta(`history_done:${challenge}`) ?? 0);
     if (historyDone < challengeTail) throw new BrokerError("history_incomplete", `read the full history before writing: call redcell_history(challenge="${challenge}") through its final page first`);
-    const verified = !!this.q("SELECT 1 FROM findings WHERE challenge=? AND state='verified' LIMIT 1", challenge);
-    const verifiedIds = new Set(this.all<{ id: number }>("SELECT id FROM findings WHERE challenge=? AND state='verified'", challenge).map((f) => f.id));
-    const verifiedByValidator = this.d.store.events().some((e) => {
-      if (e.kind !== "validation" || e.role === "human") return false;
-      try { const b = JSON.parse(e.body); return b.result === "pass" && verifiedIds.has(Number(b.finding_id)); } catch { return false; }
-    });
+    const goal = this.challengeGoalStatus(challenge);
+    const verified = goal.verified;
+    const verifiedByValidator = goal.verifiedByValidator;
     const rows = this.d.store.events().filter((e) => e.challenge === challenge);
     const jsonl = rows.map((e) => JSON.stringify({ seq: e.seq, ts: e.ts, role: e.role, kind: e.kind, body: JSON.parse(e.body) })).join("\n") + "\n";
     if (Buffer.byteLength(args.markdown) > MAX_WRITEUP_BYTES) throw new BrokerError("too_large", `writeup over ${MAX_WRITEUP_BYTES} bytes`);
@@ -281,7 +326,7 @@ export class Broker {
     });
     if (issues.length) throw new BrokerError("bad_writeup", "fix these and resubmit: " + issues.join("; "));
     try {
-      const timing = computeChallengeTiming(this.d.store, challenge);
+      const timing = computeChallengeTiming(this.d.store, challenge, { firstStartedAt: this.d.config.firstLaunchedAt });
       const r = writeWriteup({ ctfDir: this.d.config.ctfDir, event: this.d.config.event, challenge, markdown: args.markdown, secrets: this.d.config.secrets, verified, verifiedByValidator, now: new Date(this.now()), eventsJsonl: jsonl, appendices: buildAppendices(this.d.store, this.d.config, challenge), timing, runId: this.runId, harnessVersion: this.harnessVersion ?? this.d.config.harnessVersion });
       this.d.store.tx(() => {
         this.emit(BROKER, challenge, "state_change", { what: "writeup_written", detail: r.path });
@@ -299,6 +344,7 @@ export class Broker {
     if (roleClass(id.role) !== "scribe") throw new BrokerError("forbidden", "only the scribe writes replay scripts");
     const challenge = String(args.challenge ?? "");
     if (!challenge || typeof args.script !== "string") throw new BrokerError("bad_args", "challenge and script required");
+    this.checkChallenge(challenge);
     const known = this.q("SELECT 1 FROM events WHERE challenge=? LIMIT 1", challenge);
     if (!known) throw new BrokerError("bad_ref", "unknown challenge");
     try {
@@ -318,6 +364,7 @@ export class Broker {
     const challenge = String(args.challenge ?? "");
     const filename = String(args.filename ?? "");
     if (!challenge || !filename || typeof args.data !== "string") throw new BrokerError("bad_args", "challenge, filename and data required");
+    this.checkChallenge(challenge);
     const known = this.q("SELECT 1 FROM events WHERE challenge=? LIMIT 1", challenge);
     if (!known) throw new BrokerError("bad_ref", "unknown challenge");
     try {
@@ -369,6 +416,7 @@ export class Broker {
     let lease: { task_id: string; challenge: string } | null = null;
     if (NEEDS_LEASE.has(kind)) { lease = this.leaseFor(id, args.task_id); challenge = lease.challenge; }
     else if (typeof body.challenge === "string") challenge = body.challenge;
+    if (challenge !== "none" && challenge !== "") this.checkChallenge(challenge);
 
     switch (kind) {
       case "task": return this.postTask(id, body);
@@ -376,6 +424,14 @@ export class Broker {
         if (!Array.isArray(body.evidence) || body.evidence.length === 0) throw new BrokerError("evidence_required", "finding needs at least one artifact hash");
         for (const h of body.evidence) if (typeof h !== "string" || !this.d.artifacts.exists(h)) throw new BrokerError("evidence_unknown", `unknown artifact ${String(h)}`);
         const err = checkBody(kind, body); if (err) throw new BrokerError("bad_event", err);
+        const norm = (v: unknown) => String(v).toLowerCase().replace(/\s+/g, " ").trim();
+        const evKey = JSON.stringify([...body.evidence].sort());
+        const existing = this.all<{ id: number; state: string; claim: string; evidence: string }>("SELECT id, state, claim, evidence FROM findings WHERE challenge=?", challenge)
+          .find((f) => f.state !== "rejected" && f.state !== "duplicate" && (JSON.stringify([...(JSON.parse(f.evidence) as string[])].sort()) === evKey || norm(f.claim) === norm(body.claim)));
+        if (existing) {
+          this.d.store.tx(() => { this.emit(BROKER, challenge, "state_change", { what: "duplicate_finding_suppressed", detail: `existing:${existing.id}` }); });
+          return { seq: this.d.store.lastSeq(), finding_id: existing.id, state: existing.state, duplicate: true, duplicate_of: existing.id };
+        }
         return this.d.store.tx(() => {
           const seq = this.emit(id, challenge, kind, body);
           this.run("INSERT INTO findings(id,challenge,state,role,claim,evidence) VALUES(?,?,?,?,?,?)", seq, challenge, "unverified", id.role, body.claim, JSON.stringify(body.evidence));
@@ -391,7 +447,15 @@ export class Broker {
       case "decision": return this.postDecision(id, body);
       default: {
         const err = checkBody(kind, body); if (err) throw new BrokerError("bad_event", err);
-        return this.d.store.tx(() => ({ seq: this.emit(id, challenge, kind, body) }));
+        return this.d.store.tx(() => {
+          const seq = this.emit(id, challenge, kind, body);
+          if (kind === "escalation") {
+            const note = `${id.role} escalation [${String(body.kind)}]: ${String(body.reason).slice(0, 400)}`;
+            this.push(["captain"], "escalation", note, seq);
+            this.d.notifier.notify("redcell escalation", note);
+          }
+          return { seq };
+        });
       }
     }
   }
@@ -521,7 +585,7 @@ export class Broker {
       this.run("UPDATE leases SET state='frozen' WHERE task_id=?", t.task_id);
       const n = (this.q<{ trips: number }>("SELECT trips FROM tasks WHERE task_id=?", t.task_id))!.trips;
       this.emit(BROKER, t.challenge, "breaker", { task_id: t.task_id, breaker, trips: n, detail });
-      if (n >= 2) this.emit(BROKER, t.challenge, "escalate", { task_id: t.task_id, reason: `second breaker trip (${breaker})` });
+      if (n >= 2 || breaker === "candidate_cap") this.emit(BROKER, t.challenge, "escalate", { task_id: t.task_id, reason: breaker === "candidate_cap" ? detail : `second breaker trip (${breaker})` });
       return n;
     });
     let hintNote = "";
@@ -534,7 +598,7 @@ export class Broker {
       }
     } catch { /* recall is optional */ }
     this.push(["captain"], "breaker", `Breaker "${breaker}" tripped on ${t.task_id} (trip ${trips}). The task is back with you: change approach or abandon it.${hintNote}`);
-    if (trips >= 2) this.d.notifier.notify("redcell escalation", `task ${t.task_id}: repeated breaker trips (${breaker})`);
+    if (trips >= 2 || breaker === "candidate_cap") this.d.notifier.notify("redcell escalation", `task ${t.task_id}: ${breaker}: ${detail}`);
     throw new BrokerError("breaker_tripped", `${breaker}: ${detail}. Task returned to the captain.`);
   }
 
@@ -594,7 +658,9 @@ export class Broker {
       }
       throw e;
     }
-    return this.d.store.tx(() => {
+    const cap = Number(this.d.config.candidateCap ?? 0);
+    let capHit = "";
+    const result = this.d.store.tx(() => {
       this.run("UPDATE dispatches SET state='completed' WHERE dispatch_id=?", dispatch_id);
       const seq = this.emit(BROKER, task.challenge, "attempt", { task_id: task.task_id, dispatch_id, request_hash, state: "completed", command, result_artifact: hash, exit });
       const fresh = !this.q("SELECT 1 FROM task_evidence WHERE task_id=? AND artifact=?", task.task_id, hash);
@@ -604,9 +670,17 @@ export class Broker {
       }
       const rl = /\b429\b|slow down|rate[ -]?limit/i.exec(output);
       if (rl) this.emit(BROKER, task.challenge, "state_change", { what: "rate_limit_observed", detail: output.slice(Math.max(0, rl.index - 60), rl.index + 120).replace(/\s+/g, " ") });
+      if (cap > 0 && /\bINVALID CODE\b|"action"\s*:\s*"deny"|HTTP\/\d(?:\.\d)?\s+403\b/i.test(output)) {
+        const key = `candidate_failures:${task.task_id}`;
+        const n = Number(this.d.store.getMeta(key) ?? 0) + 1;
+        this.d.store.setMeta(key, String(n));
+        if (n >= cap) capHit = `${n} failed/denied candidate attempts reached cap ${cap}`;
+      }
       const shown = this.d.artifacts.getRedacted(hash);
       return { attempt_seq: seq, artifact: hash, exit, new_evidence: fresh, output: shown.text, truncated: shown.truncated };
     });
+    if (capHit) this.tripBreaker({ task_id: task.task_id, challenge: task.challenge, assignee: task.assignee }, "candidate_cap", capHit);
+    return result;
   }
 
   private markUncertain(dispatch_id: string, task: any, request_hash: string, note: string) {
@@ -664,7 +738,14 @@ export class Broker {
   private recordValidation(f: any, validator: string, result: "pass" | "fail" | "inconclusive", receipt: Record<string, unknown>) {
     return this.d.store.tx(() => {
       const seq = this.emit(BROKER, f.challenge, "validation", { finding_id: f.id, validator, result, receipt });
-      if (result === "pass") this.run("UPDATE findings SET state='verified' WHERE id=? AND state='unverified'", f.id);
+      if (result === "pass") {
+        this.run("UPDATE findings SET state='verified' WHERE id=? AND state='unverified'", f.id);
+        const goal = this.challengeGoalStatus(f.challenge);
+        if (goal.verified && !this.d.store.getMeta(`goal_verified:${f.challenge}`)) {
+          this.d.store.setMeta(`goal_verified:${f.challenge}`, String(seq));
+          this.emit(BROKER, f.challenge, "state_change", { what: "goal_verified", detail: `finding:${f.id}` });
+        }
+      }
       this.push([f.role, "captain"], "validation", `Validator ${validator} on finding #${f.id}: ${result}.`, seq);
       return { seq, result, finding_state: result === "pass" ? "verified" : "unverified" };
     });
@@ -677,6 +758,10 @@ export class Broker {
     return this.d.store.tx(() => {
       const seq = this.emit({ role: "human", model: "human" }, f.challenge, "validation", { finding_id: f.id, validator: "human", result: "pass", receipt: { reason } } as any);
       this.run("UPDATE findings SET state='verified' WHERE id=?", f.id);
+      if (!this.d.store.getMeta(`goal_verified:${f.challenge}`)) {
+        this.d.store.setMeta(`goal_verified:${f.challenge}`, String(seq));
+        this.emit(BROKER, f.challenge, "state_change", { what: "goal_verified", detail: `human-finding:${f.id}` });
+      }
       return { seq, finding_state: "verified" };
     });
   }
@@ -686,6 +771,19 @@ export class Broker {
     if (this.isHalted()) return;
     const now = this.now();
     this.d.store.tx(() => {
+      const hb = Number(this.d.config.heartbeatMs ?? 0);
+      if (hb > 0 && now - this.lastHeartbeatAt >= hb) {
+        this.lastHeartbeatAt = now;
+        const summary = {
+          elapsed_ms: now - this.startedAt,
+          last_seq: this.d.store.lastSeq(),
+          tasks_active: this.q<{ n: number }>("SELECT COUNT(*) AS n FROM tasks WHERE state='leased'")?.n ?? 0,
+          findings_verified: this.q<{ n: number }>("SELECT COUNT(*) AS n FROM findings WHERE state='verified'")?.n ?? 0,
+          findings_unverified: this.q<{ n: number }>("SELECT COUNT(*) AS n FROM findings WHERE state='unverified'")?.n ?? 0,
+          escalations: this.q<{ n: number }>("SELECT COUNT(*) AS n FROM events WHERE kind IN ('escalation','escalate')")?.n ?? 0,
+        };
+        this.emit(BROKER, "none", "state_change", { what: "heartbeat", detail: JSON.stringify(summary) });
+      }
       for (const l of this.all<any>("SELECT l.task_id, l.role, t.challenge FROM leases l JOIN tasks t ON t.task_id=l.task_id WHERE l.state='active' AND l.expires_at<=?", now)) {
         this.run("UPDATE leases SET state='lapsed' WHERE task_id=?", l.task_id);
         this.run("UPDATE tasks SET state='open' WHERE task_id=?", l.task_id);
@@ -743,16 +841,59 @@ export class Broker {
     return result;
   }
 
-  adminStatus() {
+  adminNote(text: string): any {
+    const clean = String(text ?? "").trim();
+    if (!clean) throw new BrokerError("bad_args", "note text required");
+    const seq = this.d.store.tx(() => this.emit({ role: "human", model: "human" }, "none", "note", { text: clean.slice(0, 4000) }));
+    return { seq, logged: true };
+  }
+
+  /** Compact operator progress snapshot for the ~30s user status cadence. */
+  adminProgress() {
+    const events = this.d.store.events();
+    const hb = events.filter((e) => e.kind === "state_change" && JSON.parse(e.body).what === "heartbeat");
+    const escalations = events.filter((e) => e.kind === "escalation" || e.kind === "escalate").map((e) => ({ seq: e.seq, ts: e.ts, role: e.role, body: JSON.parse(e.body) as any }));
+    const verified = this.q<{ n: number }>("SELECT COUNT(*) AS n FROM findings WHERE state='verified'")?.n ?? 0;
+    const unverified = this.q<{ n: number }>("SELECT COUNT(*) AS n FROM findings WHERE state='unverified'")?.n ?? 0;
+    const tasks = this.all<any>("SELECT task_id, challenge, state, attempts, trips, assignee FROM tasks");
+    const active = tasks.filter((t) => t.state === "leased").length;
+    const next_action = this.isHalted() ? "stopped" : this.captainDown ? "captain_down: decide approvals or halt" : active > 0 ? "team active; continue monitoring" : "no active leases; captain plan/writeup";
     return {
       run_id: this.runId,
       harness_version: this.harnessVersion ?? this.d.store.getMeta("harness_version") ?? undefined,
+      started_at: this.startedAt,
+      elapsed_ms: this.now() - this.startedAt,
+      last_seq: this.d.store.lastSeq(),
+      halted: this.isHalted(),
+      killed: this.d.store.getMeta("killed") === "1",
+      captain_down: this.captainDown,
+      tasks,
+      tasks_active: active,
+      findings: { verified, unverified, total: verified + unverified },
+      approvals_pending: this.q<{ n: number }>("SELECT COUNT(*) AS n FROM approvals WHERE state='requested'")?.n ?? 0,
+      escalations: { count: escalations.length, recent: escalations.slice(-5) },
+      operator_interventions: events.filter((e) => e.role === "human").length,
+      last_heartbeat: hb.length ? JSON.parse(hb[hb.length - 1].body).detail : null,
+      next_action,
+      recent_events: events.slice(-8).map((e) => ({ seq: e.seq, ts: e.ts, role: e.role, kind: e.kind, body: JSON.parse(e.body) as any })),
+    };
+  }
+
+  adminStatus() {
+    const events = this.d.store.events();
+    return {
+      run_id: this.runId,
+      harness_version: this.harnessVersion ?? this.d.store.getMeta("harness_version") ?? undefined,
+      started_at: this.startedAt,
+      elapsed_ms: this.now() - this.startedAt,
       halted: this.isHalted(), killed: this.d.store.getMeta("killed") === "1", captain_down: this.captainDown,
       last_seq: this.d.store.lastSeq(),
       tasks: this.all("SELECT task_id, challenge, state, attempts, trips, assignee FROM tasks"),
       leases: this.all("SELECT task_id, role, state, expires_at FROM leases"),
       findings: this.all("SELECT id, challenge, state, role FROM findings"),
       approvals: this.all("SELECT seq, role, action, state FROM approvals"),
+      escalations: events.filter((e) => e.kind === "escalation" || e.kind === "escalate").length,
+      operator_interventions: events.filter((e) => e.role === "human").length,
       artifact_bytes: this.d.artifacts.totalBytes(),
     };
   }

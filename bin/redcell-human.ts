@@ -1,6 +1,8 @@
 #!/usr/bin/env bun
 // Operator commands over the admin socket (never expose to a model).
 //   bun bin/redcell-human.ts <event> status
+//   bun bin/redcell-human.ts <event> progress       (compact ~30s operator status snapshot)
+//   bun bin/redcell-human.ts <event> note <text>    (log an operator intervention/steering note)
 //   bun bin/redcell-human.ts <event> approve <approval-seq> [reason]
 //   bun bin/redcell-human.ts <event> reject <approval-seq> [reason]
 //   bun bin/redcell-human.ts <event> promote <finding-id> <reason>   (you checked it by hand, e.g. the game accepted the answer)
@@ -10,8 +12,8 @@ import * as path from "node:path";
 import { request } from "../src/server";
 
 const [event, cmd, a, ...rest] = process.argv.slice(2);
-if (!event || !["status", "approve", "reject", "promote"].includes(cmd)) {
-  console.error("usage: redcell-human <event> status | approve <seq> [reason] | reject <seq> [reason] | promote <finding-id> <reason>"); process.exit(2);
+if (!event || !["status", "progress", "note", "approve", "reject", "promote"].includes(cmd)) {
+  console.error("usage: redcell-human <event> status | progress | note <text> | approve <seq> [reason] | reject <seq> [reason] | promote <finding-id> <reason>"); process.exit(2);
 }
 const dir = path.join(process.env.REDCELL_HOME ?? path.join(os.homedir(), ".redcell"), event);
 const token = fs.readFileSync(path.join(dir, "admin.token"), "utf8").trim();
@@ -19,6 +21,11 @@ const call = (op: string, args: any = {}) => request(path.join(dir, "admin.sock"
 const reason = rest.join(" ") || "operator";
 let r: any;
 if (cmd === "status") r = await call("status");
+else if (cmd === "progress") r = await call("progress");
+else if (cmd === "note") {
+  if (!rest.length && !a) { console.error("note needs text"); process.exit(2); }
+  r = await call("note", { text: [a, ...rest].filter(Boolean).join(" ") });
+}
 else if (cmd === "approve" || cmd === "reject") r = await call("decide_approval", { seq: Number(a), approve: cmd === "approve", reason });
 else {
   if (!rest.length) { console.error("promote needs a reason"); process.exit(2); }

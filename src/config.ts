@@ -5,6 +5,7 @@ import * as path from "node:path";
 
 export interface Config {
   event: string;
+  challenge?: string; // configured canonical challenge slug (pin on all tasks/writeups)
   roles: { role: string; model: string }[];
   leaseMs: number; // renewed by any event from the lease holder
   captainSilenceMs: number; // captain silent this long => captain_down
@@ -25,6 +26,13 @@ export interface Config {
   ctfDir: string; // the only vault folder the system writes (writeups) and indexes (recall)
   submissionAccept: string; // literal the event's answer-check response contains on success (set at event start)
   taskDescription?: string; // optional free-text brief shown to the captain in its first checkpoint
+  goalPattern?: string; // expected goal response/artifact substring or regex; gates challenge completion
+  goalPatternMode?: "substring" | "regex";
+  goalRejectPattern?: string; // optional contradictory-evidence pattern; blocks goal completion
+  mediaReviewed?: boolean; // operator confirmed screenshots/media were transcribed or none exist
+  candidateCap?: number; // cap failed candidate/deny attempts per task; 0 disables
+  heartbeatMs?: number; // emit periodic broker progress heartbeat events; 0 disables
+  firstLaunchedAt?: number; // first launch timestamp across retries (total wall time)
   runId?: string; // active run identity (also in launch.json and broker meta)
   briefVersion?: number; // operator brief version for this run
   briefRunId?: string; // run id the current taskDescription belongs to
@@ -52,6 +60,7 @@ function defaultCtfDir(): string {
 export function defaultConfig(event: string): Config {
   return {
     event,
+    challenge: undefined,
     roles: DEFAULT_ROLES,
     leaseMs: 20 * 60_000,
     captainSilenceMs: 60 * 60_000,
@@ -72,12 +81,42 @@ export function defaultConfig(event: string): Config {
     ctfDir: defaultCtfDir(),
     submissionAccept: "",
     taskDescription: "",
+    goalPattern: "",
+    goalPatternMode: "substring",
+    goalRejectPattern: "",
+    mediaReviewed: false,
+    candidateCap: 0,
+    heartbeatMs: 0,
+    firstLaunchedAt: undefined,
     runId: undefined,
     briefVersion: 1,
     briefRunId: undefined,
     briefHistory: [],
     harnessVersion: undefined,
   };
+}
+
+export interface BriefPreflightOptions { challenge?: string }
+/** Operator preflight gate for live runs: all required context must be in the brief before launch. */
+export function preflightBriefIssues(cfg: Config, opts: BriefPreflightOptions = {}): string[] {
+  const issues: string[] = [];
+  const challenge = cfg.challenge?.trim();
+  if (!challenge || !/^[a-z0-9][a-z0-9-]{1,60}$/.test(challenge)) issues.push("challenge slug is missing or invalid (set config.challenge, e.g. 5n4ck3y)");
+  if (opts.challenge && challenge && opts.challenge !== challenge) issues.push(`launch challenge "${opts.challenge}" does not match configured challenge "${challenge}"`);
+  const brief = cfg.taskDescription ?? "";
+  if (brief.trim().length < 80) issues.push("taskDescription is missing or too short: include full challenge description and ticket/item text");
+  if (challenge && !brief.toLowerCase().includes(challenge.toLowerCase())) issues.push(`taskDescription must name the configured challenge slug "${challenge}"`);
+  if (!Array.isArray(cfg.allowlist) || cfg.allowlist.length === 0) issues.push("allowlist is empty: include every target host/port (machine + any maintenance console)");
+  for (const a of cfg.allowlist ?? []) {
+    const host = typeof a === "string" ? a : (a as any)?.host;
+    if (host && !brief.includes(host)) issues.push(`taskDescription must include allowlisted host "${host}" (add its URL/text)`);
+  }
+  if (!cfg.goalPattern?.trim()) issues.push("goalPattern is missing: set the expected challenge win response/flag substring (or regex), e.g. \"action\":\"vend\"");
+  if (cfg.goalPatternMode !== undefined && cfg.goalPatternMode !== "substring" && cfg.goalPatternMode !== "regex") issues.push("goalPatternMode must be substring or regex");
+  if (cfg.mediaReviewed !== true) issues.push("mediaReviewed is not true: transcribe any screenshot/image into taskDescription (or ask for an OCR/vision tool), then set mediaReviewed=true");
+  if (!(Number(cfg.candidateCap) > 0)) issues.push("candidateCap must be > 0: cap blind failed candidate attempts per task");
+  if (!(Number(cfg.heartbeatMs) > 0)) issues.push("heartbeatMs must be > 0: emit periodic progress heartbeats for operator monitoring");
+  return issues;
 }
 
 /** Minimum runtime secret hygiene: never let player tokens/dna from brief URLs sit unredacted. */

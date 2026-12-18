@@ -49,11 +49,13 @@ export function writeWriteup(i: WriteupInput): { path: string } {
   if (i.timing) {
     const t = i.timing;
     if (t.run_started_at !== undefined) fmLines.push(`run_started_at: "${isoTime(t.run_started_at)}"`);
+    if (t.first_launched_at !== undefined) fmLines.push(`first_launched_at: "${isoTime(t.first_launched_at)}"`);
     if (t.started_at !== undefined) fmLines.push(`started_at: "${isoTime(t.started_at)}"`);
     if (t.first_task_at !== undefined) fmLines.push(`first_task_at: "${isoTime(t.first_task_at)}"`);
     if (t.solved_at !== undefined) fmLines.push(`solved_at: "${isoTime(t.solved_at)}"`);
     if (t.time_to_solve_ms !== undefined) fmLines.push(`time_to_solve_ms: ${t.time_to_solve_ms}`);
     if (t.elapsed_ms !== undefined) fmLines.push(`elapsed_ms: ${t.elapsed_ms}`);
+    if (t.total_wall_ms !== undefined) fmLines.push(`total_wall_ms: ${t.total_wall_ms}`);
     fmLines.push(`timing_source: ${t.timing_source}`);
   }
   fmLines.push("provenance: \"written by the redcell scribe from the broker history; review before relying on it\"", "tags: [ctf, redcell]", "---", "");
@@ -65,9 +67,10 @@ export function writeWriteup(i: WriteupInput): { path: string } {
     timingRows.push(`| Started | ${t.started_at !== undefined ? isoTime(t.started_at) : "not recorded"} |`);
     timingRows.push(`| Solved | ${t.solved_at !== undefined ? isoTime(t.solved_at) : "not solved"} |`);
     timingRows.push(`| Time to solve | ${t.time_to_solve_ms !== undefined ? `${formatDurationMs(t.time_to_solve_ms)}${source}` : "not solved"} |`);
+    if (t.total_wall_ms !== undefined) timingRows.push(`| Total wall (first launch) | ${formatDurationMs(t.total_wall_ms)}${source} |`);
   }
   const head = [`# ${i.challenge.replace(/\n/g, " ")}`, "", "| Field | Value |", "|---|---|", `| Event | ${slug(i.event)} |`, `| Challenge | ${i.challenge.replace(/\|/g, "/")} |`,
-    `| Status | ${i.verified ? (i.verifiedByValidator === false ? "solved, human-promoted (not validator-verified)" : "solved, validator-verified") : "NOT verified (see Appendix A)"} |`, ...timingRows, `| Written by | redcell scribe, from the broker history (auto-draft, unreviewed) |`, "", ""].join("\n");
+    `| Status | ${i.verified ? (i.verifiedByValidator === false ? "solved, human-promoted (not validator-verified)" : "solved, validator-verified") : "NOT verified (see Appendix A)"} |`, ...timingRows, `| Provenance | redcell scribe draft from broker history; broker-stamped metadata/appendices (auto-draft, unreviewed) |`, "", ""].join("\n");
   const appx = i.appendices ? "\n" + redact(i.appendices, i.secrets).trim() + "\n" : "";
   fs.writeFileSync(file, fm + head + body + "\n" + appx);
   if (i.eventsJsonl !== undefined) fs.writeFileSync(path.join(dir, "events.jsonl"), redact(i.eventsJsonl, i.secrets));

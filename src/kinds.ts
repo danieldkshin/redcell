@@ -18,6 +18,7 @@ export const KINDS: Record<string, KindSpec> = {
   "approval-request": { required: { action: "string", request_hash: "string", reason: "string" }, optional: { targets: "array" }, broker: false },
   decision: { required: { ref: "number", ruling: "string", reason: "string" }, optional: {}, broker: false },
   note: { required: { text: "string" }, optional: { challenge: "string" }, broker: false },
+  escalation: { required: { kind: "string", reason: "string" }, optional: { task_id: "string", challenge: "string" }, broker: false },
   // broker-only kinds
   lease: { required: { task_id: "string", role: "string", state: "string" }, optional: { expires_at: "number", reason: "string" }, broker: true },
   dispatch: { required: { dispatch_id: "string", task_id: "string", request_hash: "string", command: "string" }, optional: { targets: "array", kind: "string" }, broker: true },
@@ -34,9 +35,9 @@ export const KINDS: Record<string, KindSpec> = {
 
 /** Which kinds each role may emit through `post`. Broker-only kinds are never listed. */
 export const ROLE_KINDS: Record<string, string[]> = {
-  captain: ["task", "decision", "note", "hypothesis", "observation"],
-  specialist: ["observation", "hypothesis", "finding", "flag-candidate", "approval-request", "note"],
-  scribe: ["note", "observation"],
+  captain: ["task", "decision", "note", "hypothesis", "observation", "escalation"],
+  specialist: ["observation", "hypothesis", "finding", "flag-candidate", "approval-request", "note", "escalation"],
+  scribe: ["note", "observation", "escalation"],
 };
 
 export function roleClass(role: string): "captain" | "specialist" | "scribe" | "other" {

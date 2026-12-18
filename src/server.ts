@@ -49,6 +49,8 @@ export function startServers(broker: Broker, opts: { sock: string; adminSock: st
     if (req.token !== opts.adminToken) throw new BrokerError("unauthorized", "bad admin token");
     switch (req.op) {
       case "status": return broker.adminStatus();
+      case "progress": return broker.adminProgress();
+      case "note": return broker.adminNote(String(req.args?.text ?? ""));
       case "kill": return broker.adminKill(String(req.args?.by ?? "operator"));
       case "decide_approval": return broker.adminDecideApproval(Number(req.args.seq), !!req.args.approve, String(req.args.reason ?? "human"));
       case "promote": return broker.adminPromote(Number(req.args.finding_id), String(req.args.reason ?? "human promotion"));
