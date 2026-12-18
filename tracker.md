@@ -52,3 +52,8 @@ Design decisions and execution history: BrainLab `99-ai/to-review/2026-12-15-bra
 - Candidate #1 (mutable only: `extension/redcell.ts` scribe charter/tool docs; `src/report.ts` line/snippet lint diagnostics; `src/stitch.ts` offending-digit diagnostic) promoted at harness `e815d4362d7e7b2d`.
 - Verification: `bun test` 65/65, tsc clean, gate 10/10, deterministic eval 39/39. Model dev: 14/14 pass, cost $0.018104 vs baseline $0.026373 (-31%), scribe $0.0095/18 turns vs $0.0166; heldout: 7/7 pass, cost $0.005029 vs baseline $0.006782 (-26%); both `--compare --fail-on-regression` exit 0. Baseline manifest regenerated to record promoted harness/mutable version.
 - Next candidate idea: refine `src/report.ts` placeholder lint to avoid false-positive on HTML `placeholder=` attributes observed during candidate #1.
+
+## 2026-12-18 12:25 MST: external research notes
+
+- Reviewed "Harness Adapters — Train Your Model to Your Harness" (HF) and "DeepSeek Is About To Crack Recursive Self-Improvement" (BetterWay). Notes recorded in vault `2026-12-18-redcell-improvements.md`.
+- Implications: current model eval is saturated (100% baseline on dev+heldout); next eval iteration needs qualified/harder tasks + fixture oracle/floor/determinism validation and efficiency-aware scoring; keep Meta-Harness loop human-gated with frozen core/oracle; AI proposer loop is a candidate next milestone; LoRA harness adapters only relevant if self-hosting open models or evaluating across multiple models.
