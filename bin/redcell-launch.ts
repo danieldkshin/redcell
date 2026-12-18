@@ -57,7 +57,7 @@ function roleCommand(role: string): string {
   // Persistent session dir — shared across all runs so the team accumulates knowledge.
   const sessionDir = path.join(repo, "sessions", role);
   fs.mkdirSync(sessionDir, { recursive: true, mode: 0o700 });
-  const hasSession = fs.readdirSync(sessionDir).some(f => f.endsWith(".json"));
+  const hasSession = fs.readdirSync(sessionDir).some(f => f.endsWith(".jsonl"));
   const sessionFlags = `--session-dir ${q(sessionDir)}${hasSession ? " -c" : ""}`;
   return `cd ${q(work)} && ${env} pi -ne -nc -ns -np --model ${q(MODELS[role])} ${sessionFlags} --tools ${q(names)} -e ${q(path.join(repo, "extension", "redcell.ts"))}${statusbarFlag}`;
 }
@@ -99,6 +99,15 @@ function panes(): Record<string, string> {
         for (const item of fs.readdirSync(runDir)) {
           if (item === "_versions" || item === "config.json") continue;
           fs.renameSync(path.join(runDir, item), path.join(versionDir, item));
+        }
+        // Old launcher versions stored sessions per run under sessions/<runName>/<role>.
+        // Archive any leftover legacy folder with the run so it cannot linger as a stray directory.
+        const legacySessionDir = path.join(repo, "sessions", runName);
+        if (fs.existsSync(legacySessionDir) && fs.statSync(legacySessionDir).isDirectory()) {
+          const legacyArchive = path.join(versionDir, "legacy-sessions");
+          fs.cpSync(legacySessionDir, legacyArchive, { recursive: true });
+          fs.rmSync(legacySessionDir, { recursive: true, force: true });
+          console.log(`[redcell] archived legacy run-scoped sessions to _versions/${ts}/legacy-sessions`);
         }
         if (savedConfig) fs.writeFileSync(cfgFile, savedConfig, { mode: 0o600 });
         console.log(`[redcell] previous run archived to _versions/${ts}, preserved config.json`);
@@ -158,7 +167,7 @@ const operatorBriefFile = path.join(operatorPiDir, "operator-brief.md");
 fs.writeFileSync(operatorBriefFile, operatorBriefLines.join("\n"), { mode: 0o600 });
 const operatorSessionDir = path.join(repo, "sessions", "operator");
 fs.mkdirSync(operatorSessionDir, { recursive: true, mode: 0o700 });
-const operatorHasSession = fs.readdirSync(operatorSessionDir).some(f => f.endsWith(".json"));
+const operatorHasSession = fs.readdirSync(operatorSessionDir).some(f => f.endsWith(".jsonl"));
 const operatorSessionFlags = `--session-dir ${q(operatorSessionDir)}${operatorHasSession ? " -c" : ""}`;
 const operatorCmd = `PI_CODING_AGENT_DIR=${q(operatorPiDir)} REDCELL_HOME=${q(home)} pi --model ${q(operatorModel)} ${operatorSessionFlags} --append-system-prompt ${q(operatorBriefFile)} --append-system-prompt ${q(path.join(repo, "docs", "operator.md"))}`;
 

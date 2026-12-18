@@ -158,6 +158,12 @@ export default function (pi: any) {
     lastCtx = ctx;
     try { pi.setActiveTools(names); } catch { /* fall through; tool_call guard still blocks */ }
     connectPush();
+    // Persistent sessions may contain halt/kill notices from an earlier run. Supersede them
+    // with an authoritative current-run notice so a resumed role does not stay halted.
+    pi.sendMessage(
+      { customType: "redcell-notice", content: "[redcell broker] New run started. Any halt or kill notices from earlier runs are historical and no longer in effect. Follow only messages from the current broker.", display: true },
+      { triggerTurn: false }
+    );
     // Captain has no external trigger to start its first turn — nudge it immediately.
     if (cls === "captain") {
       await new Promise((r) => setTimeout(r, 1000)); // let connectPush settle
