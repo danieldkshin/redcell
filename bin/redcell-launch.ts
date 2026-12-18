@@ -138,7 +138,7 @@ const operatorBrief = [
   ``,
   `Wait for instructions. When asked to check on the run, read the last 20 events and status, then summarise briefly.`,
 ].join("\n");
-const operatorCmd = `PI_CODING_AGENT_DIR=${q(operatorPiDir)} REDCELL_HOME=${q(home)} pi --model ${q(operatorModel)} --no-session -e ${q(path.join(repo, "docs", "operator.md"))} --initial-prompt ${q(operatorBrief)}`;
+const operatorCmd = `PI_CODING_AGENT_DIR=${q(operatorPiDir)} REDCELL_HOME=${q(home)} pi --model ${q(operatorModel)} --no-session --system-prompt ${q(operatorBrief)} -e ${q(path.join(repo, "docs", "operator.md"))}`;
 
 if (dry) {
   console.log("DRY RUN (nothing started)\n");
