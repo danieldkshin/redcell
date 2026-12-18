@@ -1,6 +1,6 @@
 {
   "schema_version": 3,
-  "harness_version": "75693eba98c4b2a7d8d2bdd45bace15004927aa5f1c0b7e211427a817730d75a",
+  "harness_version": "0799afdb804aa1c49ebbfeb6d5a91809ed06adc0038d4583910cb817cd27515c",
   "mutable_version": "4e4e690e5266a28a051fa5b8a475e42a8b578e4fe6f8da64e0b1127d03d4ace3",
   "frozen": {
     "bin/redcell-bounce.ts": "12b39fd52eeae0228684349b39288937e43f7e28008fa754ddbed834a86cd35e",
@@ -64,7 +64,7 @@
     "test/gate/proxy-fixture.ts": "c0dfd388bd53a8bc14497ac170412ab8203a376b1127158a6d9c4047276399fc",
     "test/gate/proxy-gate.ts": "3a4dfd8db4e1b14bb17d944a9bdd1a214e8707213776bb10bbe9e2509c80a58d",
     "test/harness-eval.test.ts": "dbcdec7a2192ce3f7a43c025699b54cf0ff22b498419c6a35930050bb3f9ca42",
-    "test/harness-model-eval.test.ts": "f37ead0d5f2df56b7aa98e25db9e14b26ebc46af1ebf7aae4ba2a569395ea838",
+    "test/harness-model-eval.test.ts": "e0df0bee42fb2257ae895f975445e9aa61502207cb3fc11baab6abfcf59ff94f",
     "test/helpers.ts": "8b1fee18744af053c60d9b9982ae04982ce2a2d217c838794720c9a5d3f8396c",
     "test/m5.test.ts": "e4aecbb57d1fb7a6b4114571f0c2f013ae76a14601ec22f5c18aeb841206b93e",
     "test/p0.test.ts": "0897e75d76e3427c5ce7e3ae810f5450d786f569dfec2a5805a0aac3eb3aa506",

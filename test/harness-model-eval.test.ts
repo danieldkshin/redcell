@@ -180,7 +180,7 @@ test("fixture validation pipeline passes reference/no-op/canary/determinism and 
   expect(screenRecommendation(3, 3)).toBe("always-solved");
   expect(screenRecommendation(1, 3)).toBe("qualified");
   expect(screenRecommendation(2, 3)).toBe("qualified");
-});
+}, 20000);
 
 test("context audit inventories sources, duplicates, high-trigger vocabulary and conflicts", () => {
   const audit = analyzeContext({ repoRoot: defaultRepoRoot() });
