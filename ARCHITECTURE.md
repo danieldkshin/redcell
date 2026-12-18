@@ -1,6 +1,6 @@
 # redcell architecture (M0-M5)
 
-Autonomous CTF team for the SANS Holiday Hack 2026. Design record and locked decisions live in the BrainLab vault (`99-ai/to-review/2026-12-15-brainlab-mail-team-channel-design.md`, `2026-12-17-redcell-details-spec.md`, `2026-12-17-redcell-implementation-plan.md`). This file documents the code only.
+Autonomous CTF team for the SANS Holiday Hack 2026. Design record and locked decisions live in the BrainLab vault (`99-ai/to-review/2026-12-15-brainlab-mail-team-channel-design.md`, `2026-12-17-redcell-details-spec.md`, `2026-12-17-redcell-implementation-plan.md`). This file documents the code only. Redcell-specific lessons: `docs/lessons.md`.
 
 ## Shape
 

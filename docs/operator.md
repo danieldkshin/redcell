@@ -1,5 +1,7 @@
 # Redcell Operator Guide
 
+Durable redcell-specific lessons live in `docs/lessons.md`.
+
 The operator is the human (or model) supervising a redcell run. The roles — captain, specialists, scribe — work autonomously; the operator monitors, steers, and writes the challenge brief. This doc covers everything needed to run a challenge from scratch.
 
 ---
