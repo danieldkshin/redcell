@@ -6,3 +6,4 @@ tokens/
 *.sock
 .DS_Store
 _versions/
+sessions/

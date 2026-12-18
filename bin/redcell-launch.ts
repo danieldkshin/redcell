@@ -54,7 +54,12 @@ function roleCommand(role: string): string {
   ].join(" ");
   const names = role.startsWith("specialist") ? "redcell_*,sandbox_exec" : "redcell_*";
   const statusbarFlag = fs.existsSync(statusbarDst) ? ` -e ${q(statusbarDst)}` : "";
-  return `cd ${q(work)} && ${env} pi -ne -nc -ns -np --no-session --model ${q(MODELS[role])} --tools ${q(names)} -e ${q(path.join(repo, "extension", "redcell.ts"))}${statusbarFlag}`;
+  // Persistent session dir — outside the run dir so it survives _versions/ archives.
+  const sessionDir = path.join(repo, "sessions", runName, role);
+  fs.mkdirSync(sessionDir, { recursive: true, mode: 0o700 });
+  const hasSession = fs.readdirSync(sessionDir).some(f => f.endsWith(".json"));
+  const sessionFlags = `--session-dir ${q(sessionDir)}${hasSession ? " -c" : ""}`;
+  return `cd ${q(work)} && ${env} pi -ne -nc -ns -np --model ${q(MODELS[role])} ${sessionFlags} --tools ${q(names)} -e ${q(path.join(repo, "extension", "redcell.ts"))}${statusbarFlag}`;
 }
 
 const herdr = (a: string[]) => JSON.parse(execFileSync("herdr", a, { encoding: "utf8" }));
@@ -151,8 +156,11 @@ const operatorBriefLines = [
 // Write the brief to a file so --append-system-prompt can read it without shell quoting issues.
 const operatorBriefFile = path.join(operatorPiDir, "operator-brief.md");
 fs.writeFileSync(operatorBriefFile, operatorBriefLines.join("\n"), { mode: 0o600 });
-const operatorCmd = `PI_CODING_AGENT_DIR=${q(operatorPiDir)} REDCELL_HOME=${q(home)} pi --model ${q(operatorModel)} --append-system-prompt ${q(operatorBriefFile)} --append-system-prompt ${q(path.join(repo, "docs", "operator.md"))}`;
-
+const operatorSessionDir = path.join(repo, "sessions", runName, "operator");
+fs.mkdirSync(operatorSessionDir, { recursive: true, mode: 0o700 });
+const operatorHasSession = fs.readdirSync(operatorSessionDir).some(f => f.endsWith(".json"));
+const operatorSessionFlags = `--session-dir ${q(operatorSessionDir)}${operatorHasSession ? " -c" : ""}`;
+const operatorCmd = `PI_CODING_AGENT_DIR=${q(operatorPiDir)} REDCELL_HOME=${q(home)} pi --model ${q(operatorModel)} ${operatorSessionFlags} --append-system-prompt ${q(operatorBriefFile)} --append-system-prompt ${q(path.join(repo, "docs", "operator.md"))}`;
 
 if (dry) {
   console.log("DRY RUN (nothing started)\n");
