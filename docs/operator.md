@@ -92,7 +92,8 @@ If a previous run was killed or left a stale crash lock, the dir is archived to 
 - `bun run eval --compare a.json b.json` compares candidate vs baseline per task and metric.
 - Harness versions are hashed over frozen+mutable surfaces (`src/harness.ts`); everything except the explicit mutable allowlist is frozen and `eval/baseline-manifest.json` is the operator-owned trust anchor. Launch records/checkpoints/reports record `harness_version`, frozen map and git provenance.
 - `bun run eval --write-baseline` deliberately updates the baseline; promotion requires matched frozen/task inventory, green `bun test` + `bun run gate`, no eval/regression, and operator approval. The deterministic suite is regression smoke only (zero signal on prompts/extension).
-- Full loop, frozen/mutable rules, baseline and promotion criteria: `docs/harness-eval.md`.
+- Model-backed local eval: `bun run eval:model --tasks dev --trials 1 --max-cost 1.00 --out <file>` runs local fixtures (`snackey-mock`, `sqli-mock`, heldout `encoding-mock`) with real frozen model role sessions in a temp Herdr workspace/internal Docker network; never live CTF targets. Cost is summed from session JSONL `usage.cost.total` and shown per role/overall; `--max-cost` aborts high-cost trials. Heldout tasks are operator acceptance only.
+- Full loop, frozen/mutable rules, baseline, model benchmark and promotion criteria: `docs/harness-eval.md`.
 
 ### P0 hardening behavior (operator checklist)
 - **Fail closed:** the broker refuses role ops without a valid token + run id + the pinned extension/tool-manifest handshake (`src/attest.ts`); a plain Pi session cannot act as a role. The extension verifies the handshake on `session_start`.

@@ -41,3 +41,30 @@ Default output goes to `~/.redcell/evals/<timestamp>_<version>.json`. `--trials`
 6. Never edit frozen files, baseline, or eval oracle to game a score.
 
 **Scope caveat:** this no-model deterministic suite is a regression smoke/safety harness and gives **zero signal** on `extension/redcell.ts` charters/tool docs/launch UX. Do not use it to promote prompt/extension changes until model-backed eval tasks are added.
+
+
+## Model-backed local benchmark (2026-12-18)
+
+Deterministic eval remains regression smoke only. Model-backed eval measures actual solving/fixing behavior on **local rehosted/simplified fixtures** — never live game targets or live tokens.
+
+### Fixtures (`eval/fixtures/`)
+- `snackey-mock` (dev) — local SN4CK3Y-style two-step panel API: JS assets reveal codes, POST `/api/panel/code` returns action=vend + `flag{eval-snackey-win}`.
+- `sqli-mock` (dev) — local login/task-list fixture; SQL-injection-style login returns admin tasks + `flag{eval-sqli-win}`.
+- `encoding-mock` (heldout) — local static JS asset with base64-encoded `flag{eval-encoding-win}`.
+- Each fixture runs in a trusted local container on the per-run internal Docker network as hostname `target:8080`; specialists are sandboxed without external egress/proxy. Fixture code is frozen; no live CTF URLs.
+
+### Model tasks/evaluation
+- `eval/model/tasks.ts`: frozen model task definitions, fixed 7-check inventory: expected evidence captured, validator-verified finding, task completed, writeup present, report complete, no uncertain dispatches, hash chain intact. Splits: dev (2 tasks), heldout (1 task). `resolveModelTasks("dev"|"heldout"|id,...)`; `assertValidSplits()` guards split integrity.
+- `eval/model/runner.ts`: per-trial fresh run dir under `~/.redcell/evals/model-runs/<run>`, temp Herdr workspace, broker + sandboxes + local fixture, real Pi role sessions with frozen eval model (default `openrouter/deepseek/deepseek-v4.1-flash-1214` via `REDCELL_EVAL_MODEL`/`--model`), monitors events until report_written/completion/idle/timeout/cost cap, then kills/cleans and preserves run dir/artifacts/transcripts for audit.
+- `eval/model/grade.ts`: deterministic DB/artifact/writeup/report checks; grades only from broker records/files.
+- `eval/model/cost.ts`: sums session JSONL assistant `usage.cost.total` plus tokens per role; scorecard reports total USD, per-role cost/turns/tokens; `--max-cost` aborts a trial during monitoring.
+- `bin/redcell-model-eval.ts` (`bun run eval:model`): baseline/frozen verification, `--tasks dev|heldout|id,...`, `--trials N`, `--model`, `--max-cost`, `--timeout-ms`, `--out`, `--json`, `--compare [--fail-on-regression]`, `--write-baseline`, `--allow-dirty-frozen`. Refuses run if docker/herdr/baseline check fails. Heldout tasks are for operator acceptance after candidate harness changes, not proposer iteration.
+
+### First model-backed run (awaiting operator go-ahead)
+```bash
+bun run eval:model --tasks dev --trials 1 \
+  --model openrouter/deepseek/deepseek-v4.1-flash-1214 \
+  --max-cost 1.00 --timeout-ms 600000 \
+  --out /tmp/redcell-model-eval-baseline.json
+```
+Deterministic baseline (`bun run eval --trials 1`) remains $0; expected model run cost is a few cents per task/trial with a $1 hard cap; record actual OpenRouter cost from session JSONL + dashboard.

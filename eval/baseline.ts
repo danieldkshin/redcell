@@ -5,8 +5,9 @@ import { spawnSync } from "node:child_process";
 import { canonical, sha256 } from "../src/hash";
 import { computeHarnessManifest, defaultRepoRoot, verifyFrozenCore, type HarnessManifest } from "../src/harness";
 import { EVAL_TASKS } from "./tasks";
+import { MODEL_TASKS, modelTasksDigest } from "./model/tasks";
 
-export const BASELINE_SCHEMA_VERSION = 1;
+export const BASELINE_SCHEMA_VERSION = 2;
 export const BASELINE_FILE = "eval/baseline-manifest.json";
 
 export interface BaselineManifest {
@@ -16,6 +17,8 @@ export interface BaselineManifest {
   frozen: Record<string, string>;
   tasks_digest: string;
   check_names: Record<string, string[]>;
+  model_tasks_digest: string;
+  model_check_names: Record<string, string[]>;
 }
 
 export function tasksDigest(tasks = EVAL_TASKS): string {
@@ -31,6 +34,8 @@ export function makeBaseline(repoRoot = defaultRepoRoot()): BaselineManifest {
     frozen: m.frozen,
     tasks_digest: tasksDigest(),
     check_names: Object.fromEntries(EVAL_TASKS.map((t) => [t.id, [...t.checkNames].sort()])),
+    model_tasks_digest: modelTasksDigest(),
+    model_check_names: Object.fromEntries(MODEL_TASKS.map((t) => [t.id, [...t.checkNames].sort()])),
   };
 }
 
@@ -73,5 +78,9 @@ export function verifyBaseline(repoRoot = defaultRepoRoot(), file = baselinePath
   const expectedChecks = baseline.check_names;
   const currentChecks = Object.fromEntries(EVAL_TASKS.map((t) => [t.id, [...t.checkNames].sort()]));
   if (canonical(expectedChecks) !== canonical(currentChecks)) reasons.push("eval check inventory changed");
+  if (baseline.model_tasks_digest !== modelTasksDigest()) reasons.push("model eval task inventory changed (model_tasks_digest mismatch)");
+  const expectedModelChecks = baseline.model_check_names ?? {};
+  const currentModelChecks = Object.fromEntries(MODEL_TASKS.map((t) => [t.id, [...t.checkNames].sort()]));
+  if (canonical(expectedModelChecks) !== canonical(currentModelChecks)) reasons.push("model eval check inventory changed");
   return { ok: reasons.length === 0, reasons, baseline, manifest };
 }

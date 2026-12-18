@@ -62,6 +62,27 @@ const TARGET_SCRIPT = [
   "chmod +x /srv.sh && exec nc -lk -p 80 -e /srv.sh",
 ].join("\n");
 
+
+/** Trusted local eval fixture container: serves a frozen eval fixture on the internal network as "target". */
+export const fixtureContainerName = (event: string) => `redcell-${event}-fixture`;
+export function fixtureUp(event: string, fixtureId: string, fixturesDir: string, image = DEFAULT_IMAGE): void {
+  if (!/^[a-z0-9][a-z0-9-]{1,60}$/.test(fixtureId)) throw new Error(`invalid fixture id ${fixtureId}`);
+  dk(["network", "create", "--internal", "--label", `redcell=${event}`, netName(event)], { ok: true });
+  dk(["rm", "-f", fixtureContainerName(event)], { ok: true });
+  dk([
+    "run", "-d", "--name", fixtureContainerName(event), "--label", `redcell=${event}`,
+    "--network", netName(event), "--network-alias", "target",
+    "--mount", `type=bind,source=${fixturesDir},target=/fixtures,readonly`,
+    "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--pids-limit", "64", "--memory", "256m", "--cpus", "0.5",
+    "--entrypoint", "python3", image, `/fixtures/${fixtureId}/server.py`, "--port", "8080",
+  ]);
+}
+
+export function fixtureHealthy(event: string): boolean {
+  const r = spawnSync("docker", ["exec", fixtureContainerName(event), "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/', timeout=2).read()"], { encoding: "utf8", timeout: 5000 });
+  return r.status === 0;
+}
+
 /** Dummy target for the hard-gate tests: a web app on the internal net, and a decoy outside the allowlist on the default network. */
 export function dummyUp(event: string, image = "alpine:3"): { decoyIp: string } {
   dk(["rm", "-f", `redcell-${event}-target`, `redcell-${event}-decoy`], { ok: true });

@@ -34,3 +34,10 @@ Design decisions and execution history: BrainLab `99-ai/to-review/2026-12-15-bra
 
 - Team audit blockers addressed: frozen-by-default manifest over all `src/bin/eval/extension/test` files + package/bun.lock/chapter (missing/unclassified fail closed); operator-owned `eval/baseline-manifest.json` trust anchor; `redcell-eval` enforces baseline/frozen/task/check inventory and rejects dirty baseline unless explicit `--allow-dirty-frozen`; frozen internal grader config + randomized trial run ids; 8 eval tasks with fixed check inventories and stronger assertions; metrics split errors/policy_denials/exceptions; compatible comparison + regressions; provenance wiring (launch record frozen map/git, broker rejects mismatched harnessVersion, fresh broker persists config runId/harnessVersion).
 - Docs updated (`docs/harness-eval.md`, `docs/operator.md`, `ARCHITECTURE.md`). `bun test` (60 tests) clean; `tsc` clean; `bun run gate` 10/10. Eval CLI still not run (awaiting operator go-ahead).
+
+## 2026-12-18 11:15 MST: model-backed eval milestone
+
+- Added local-only frozen fixtures (`snackey-mock`, `sqli-mock` dev; `encoding-mock` heldout) via Python servers in trusted containers on internal net as `target:8080`; `src/sandbox.ts` `fixtureUp/fixtureHealthy`.
+- Added frozen model task defs/grader/cost accounting/runner/CLI: `eval/model/{tasks,grade,cost,runner}.ts`, `bin/redcell-model-eval.ts` (`bun run eval:model`), schema-v2 model scorecard with fixed 7-check inventory, per-role/total USD + tokens from session JSONL, max-cost abort, temp Herdr workspace + run-scoped sandboxes, dev/heldout splits.
+- Baseline schema v2 pins deterministic + model task/check inventories; baseline manifest regenerated. Added `test/harness-model-eval.test.ts` (fixture contracts, cost parser, grader checks, splits/baseline/compare) — no real model calls in tests.
+- Verification: `bun test` 64/64 pass; `tsc` clean; docs updated (`docs/harness-eval.md`, `docs/operator.md`, `ARCHITECTURE.md`). First real model-backed run NOT executed yet (awaiting operator go-ahead; cost cap $1, expected few cents/trial).

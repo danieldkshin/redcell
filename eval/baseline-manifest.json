@@ -1,6 +1,6 @@
 {
-  "schema_version": 1,
-  "harness_version": "50bb47b78982e69cd14690c2e8eae1ffc3984102dec2b3322e064e706b48a3dd",
+  "schema_version": 2,
+  "harness_version": "197603770524050c675c020a00ca42bc9e8ea1b462db3147321bcba87fe376e7",
   "mutable_version": "7a0faf69db6f8ad02f34bebbdbcf2d5d11376085ef5ff2e49999aeb0097fe25d",
   "frozen": {
     "bin/redcell-bounce.ts": "12b39fd52eeae0228684349b39288937e43f7e28008fa754ddbed834a86cd35e",
@@ -10,6 +10,7 @@
     "bin/redcell-init.ts": "732eff6bd12cdfcff6b6e2f79f9ad51eff14d320c13e9fc49e699f5483742d72",
     "bin/redcell-kill.ts": "0fdd3a6989af282ba3f6a4a701589d5ad39ab768656ab7475b1e1440b87aa638",
     "bin/redcell-launch.ts": "372182ab373a12e0ce46fa584ad95dbe09f9b11a540a1e44ec340579ed53fc2b",
+    "bin/redcell-model-eval.ts": "352fc326c1e0945bd108f05ee311017b3f08f606ce50bb16eda0ccde3db4af39",
     "bin/redcell-proxy.ts": "6d96d257ccefac8f2df83f665febbd7449cf99812ada9037df863b730b27f5c7",
     "bin/redcell-recover.ts": "6eb46a60f0333e369ad90f2f3c991174dde53e0ad1fe04dd9574232aa8fc70a9",
     "bin/redcell-report.ts": "c481cd1ba2563443bb24478dcd0cfb55f5d9c4a8f0bdb4ccf0e455b7e5a2ad06",
@@ -18,10 +19,18 @@
     "bin/redcell-tail.ts": "75c006241ec6d86cf5ad166415dee9e5adbda1e749da7f60a795261df66f681f",
     "bun.lock": "fcc69698aadc6e72b1c58da5ab2ba2caed070fd35b2a6659c5a57c57ffed09f6",
     "docs/orchestration-chapter.md": "723246b2eaf56581ff60fa1b78860eb58c9fa034ebd25d68c49136924b867c55",
-    "eval/baseline.ts": "6b4e3c245569708a5ec0ff30a245e2872dc536e1c1ba475abdb46ab351911524",
+    "eval/baseline.ts": "ec26b209b8b76e8ec7d91114fe51315b4244b7cbcec78dfd8c68b0c036cf647d",
+    "eval/fixtures/encoding-mock/server.py": "71feeb6d989839f04beffa83b223a1b63f6bc87a213e9ace3414da2500644acc",
+    "eval/fixtures/fixtures.ts": "680c307ae011ef9ead91bb4745ed7ed048a0088cd8bb2bb58128ff5d886350f0",
+    "eval/fixtures/snackey-mock/server.py": "b0b228e1cc0e03f24bd44e1493d2ca58805a6171e354f859767479520f280f3f",
+    "eval/fixtures/sqli-mock/server.py": "3f85219bd103d0a7a2ebb71279195fa427aa883fe4e95b1fbf4e06512c5892b5",
     "eval/grader.ts": "b31c66e4d3967427795a6fbc7f87b3d159276af22b9f946254b40505010a1bc4",
+    "eval/model/cost.ts": "96da708ef02313dce367c735aae25f26f749c1161eadeab7c1c504d18b6657dd",
+    "eval/model/grade.ts": "a608ebd447198f24aecdd5d3f2e1136b6babfd4fcc18e006c4505c15467ffab1",
+    "eval/model/runner.ts": "e7a951329635b850f94573251f617dfec0c6c5703266904508f2e4aa1ba1a0b0",
+    "eval/model/tasks.ts": "f57391a8719399d0137b4c837c9ce47bf34bdd2c58f39edea9b0f42162e491b8",
     "eval/tasks.ts": "3150c706651a70c677027098d561e379edb042d0742927082c04277744e916b3",
-    "package.json": "1fb9cbc87148461975c9f3cacd4c7be3965bd5aa186d9d391064718e193eea3d",
+    "package.json": "feaf4ac3f912ff4ea58daac8e311a573aa20ab53f9e8757a7eb503e17717ded1",
     "src/artifacts.ts": "7be1d2add52a828928601ddc9645d3cc6681b5f94d6b65ce97e11f20104e4e1b",
     "src/attest.ts": "1c5db500868052d887fbeeee74d75212951cc8d2e385fd084f64491932a82dda",
     "src/broker.ts": "e184c375c37a0fc4b64b437c20d98f203d863ac3f67c0ea513157eba1543fbda",
@@ -33,7 +42,7 @@
     "src/lock.ts": "a2cefdee7d8133071cfffafc925c196c1d73a16a9cc7a3675704b217818a7335",
     "src/proxy.ts": "3b0c06e3f5edefd5b873ce9c7c4d4d9ff7edac6059d97d61e05ab8c207d87741",
     "src/recall.ts": "655ab3f22a88ab10f384d872a66e0852a431633603ad808337a261235613a833",
-    "src/sandbox.ts": "0d0ec33a0fa4ce602376a1944993f70114952abafb263873ffb1a625167118f4",
+    "src/sandbox.ts": "7e6008f96cd9921b008205cadb657d4ff33e6345274a882599b19858ed4f071e",
     "src/server.ts": "985a52d1b333294a59b19955791ef58e5b7e3ff666c57cec70706c5ced2d6263",
     "src/session-audit.ts": "6a7bdeef1f5130c513e82d8b26f6729bd8eebcc6ecb3a0372aab20b27a9b3ff6",
     "src/store.ts": "4a76e413f9b329adf940c5fb1cac9c2643f1a53682bb6c4acd9001cb045eba22",
@@ -46,6 +55,7 @@
     "test/gate/proxy-fixture.ts": "c0dfd388bd53a8bc14497ac170412ab8203a376b1127158a6d9c4047276399fc",
     "test/gate/proxy-gate.ts": "3a4dfd8db4e1b14bb17d944a9bdd1a214e8707213776bb10bbe9e2509c80a58d",
     "test/harness-eval.test.ts": "dbcdec7a2192ce3f7a43c025699b54cf0ff22b498419c6a35930050bb3f9ca42",
+    "test/harness-model-eval.test.ts": "fd27a458824e01c307479b90cb51a2f9ba43829709f6eea15be7ca50b7f337cc",
     "test/helpers.ts": "8b1fee18744af053c60d9b9982ae04982ce2a2d217c838794720c9a5d3f8396c",
     "test/m5.test.ts": "e4aecbb57d1fb7a6b4114571f0c2f013ae76a14601ec22f5c18aeb841206b93e",
     "test/p0.test.ts": "0897e75d76e3427c5ce7e3ae810f5450d786f569dfec2a5805a0aac3eb3aa506",
@@ -111,6 +121,36 @@
       "artifact redacted copy hides secret",
       "hash chain intact",
       "writeup hides secret"
+    ]
+  },
+  "model_tasks_digest": "f799ab8e0a377a68748ae7fe3e7a7441bf554c7dca30877fd4982c964ca225f7",
+  "model_check_names": {
+    "model-snackey-mock": [
+      "expected evidence captured",
+      "hash chain intact",
+      "no uncertain dispatches",
+      "report complete",
+      "task completed",
+      "validator-verified finding",
+      "writeup present"
+    ],
+    "model-sqli-mock": [
+      "expected evidence captured",
+      "hash chain intact",
+      "no uncertain dispatches",
+      "report complete",
+      "task completed",
+      "validator-verified finding",
+      "writeup present"
+    ],
+    "model-encoding-mock": [
+      "expected evidence captured",
+      "hash chain intact",
+      "no uncertain dispatches",
+      "report complete",
+      "task completed",
+      "validator-verified finding",
+      "writeup present"
     ]
   }
 }
