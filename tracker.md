@@ -75,3 +75,10 @@ Design decisions and execution history: BrainLab `99-ai/to-review/2026-12-15-bra
 - Fixture validation passed all 6 fixtures. Difficulty screening (base `deepseek-v4.1-flash-1214`, 3 trials/task, `--screen`, $240s timeout): `snackey-hard` 1/3, `sqli-hard` 2/3, `multistage-hard` 2/3 -> all 3 qualified; total cost **$0.11188** (dev $0.079697, heldout $0.032184). All trials captured evidence/validator/writeup; only failure was intermittent `report complete` (scribe sometimes ended after replay without writing the report).
 - Pre-registered qualified splits frozen in `eval/model/qualified-splits.ts`; `assertValidSplits` enforces dev/heldout family disjointness and exact pre-registered IDs. Baseline v3 regenerated at harness `d192e3059fd912ee`.
 - Scorecards: `/tmp/redcell-model-screen-dev.json`, `/tmp/redcell-model-screen-heldout.json`. Next: candidate #2 constraints-audit context tightening, evaluated on qualified dev/heldout 3 trials; heldout locked until dev improves.
+
+## 2026-12-18 14:00 MST: candidate #2 promoted (constraints audit fixes)
+
+- Implemented candidate #2 mutable harness changes: checkpoint local/internal allowlist network guidance removes proxy conflict; scribe charter/tool desc add explicit report-completion requirement; writeup lint ignores HTML `placeholder=` attribute false positives.
+- Re-baselined qualified suite at frozen d192e305: dev baseline 0.667 (4/6), 40/42 checks, $0.0900, 45.8 tool calls; heldout baseline 3/3, 21/21, $0.0375.
+- Candidate #2 harness 5ff064489f41d409: dev 1.0 (6/6), 42/42 checks, $0.0736 (-18% cost vs dev baseline), tool calls 37.8 (-17%); compare `--fail-on-regression` exit 0. Heldout 3/3, 21/21, $0.0517 (cost noise up vs baseline; correctness preserved), compare exit 0.
+- Added regression test for HTML placeholder attr; baseline regenerated after promotion. Scorecards `/tmp/qual-baseline-{dev,heldout}.json`, `/tmp/qual-cand2-{dev,heldout}.json`. Candidate #2 promoted; dev qualified suite now saturated at 1.0 — reassess next (harder tasks or context/efficiency/model transfer) before more prompt tuning.

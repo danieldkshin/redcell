@@ -52,6 +52,8 @@ test("lint rejects invented citations, uncited solution, untagged code, placehol
   expect(await bad(h, good.replace("```bash", "```"))).toContain("no language tag");
   expect(await bad(h, good + "\nTODO fill in later\n")).toContain("placeholder");
   expect(await bad(h, good.replace("The toy shop serves", "{Challenge name} The toy shop serves"))).toContain("placeholder");
+  // HTML/attribute text (placeholder="...") must not be misclassified as leftover placeholder prose.
+  expect(await bad(h, good + '\n<input placeholder="username">\n')).toBe("ok");
   expect(await bad(h, goodWriteup(art, { tldr: "One. Two. Three. Four sentences is too many for a summary line." }))).toContain("TL;DR must be 1-3 sentences");
   fs.rmSync(dir, { recursive: true });
 });

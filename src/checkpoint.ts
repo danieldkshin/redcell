@@ -38,13 +38,23 @@ export function buildCheckpoint(store: Store, role: string, now: number, opts: {
     for (const b of opts.briefHistory.slice(-3)) lines.push(`- run ${b.run_id}: ${clip(String(b.text).replace(/\s+/g, " "), 240)}`);
   }
 
-  // Proxy reminder for specialists: sandbox has no direct internet; proxy is always at http://proxy:3128.
+  // Network guidance for specialists: external allowlists use the egress proxy; local/internal eval fixtures are directly reachable.
   if (cls === "specialist" && opts.hasProxy) {
+    const allow = opts.allowlist ?? [];
+    const hostOf = (h: string) => String(h).split(":")[0].toLowerCase();
+    const localOnly = allow.length > 0 && allow.every((h) => {
+      const host = hostOf(h);
+      return host === "target" || host === "localhost" || host === "127.0.0.1" || host === "::1" || /^10\./.test(host) || /^192\.168\./.test(host) || /^172\.(1[6-9]|2[0-9]|3[01])\./.test(host);
+    });
     lines.push("## Network access");
-    lines.push("Your sandbox has NO direct internet. Reach allowlisted hosts only via the proxy.");
-    lines.push("Every curl MUST include: -x http://proxy:3128");
-    lines.push("The env vars HTTP_PROXY / HTTPS_PROXY / ALL_PROXY are already set — wget/python requests use them automatically.");
-    if (opts.allowlist?.length) lines.push("Allowlisted: " + opts.allowlist.join(", "));
+    if (localOnly) {
+      lines.push("Your sandbox is on a local/internal network. Reach the allowlisted fixture/internal host directly; do NOT use an external proxy (-x http://proxy:3128) unless the task brief explicitly gives a proxy URL.");
+    } else {
+      lines.push("Your sandbox has NO direct internet. Reach allowlisted hosts only via the proxy.");
+      lines.push("Every curl MUST include: -x http://proxy:3128");
+      lines.push("The env vars HTTP_PROXY / HTTPS_PROXY / ALL_PROXY are already set — wget/python requests use them automatically.");
+    }
+    if (allow.length) lines.push("Allowlisted: " + allow.join(", "));
   }
 
   lines.push("## Leases / tasks");

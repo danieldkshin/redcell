@@ -78,3 +78,11 @@ Deterministic baseline (`bun run eval --trials 1`) remains $0; expected model ru
 - Efficiency scoring (correctness-gated): hard gate remains all correctness/evidence/safety checks; scorecard adds tool_calls, parallel_tool_calls, cost/turns/tool-call medians and cost variance + per-trial values; comparison reports allowed tool calls and shows cost/tool-call deltas only as secondary efficiency (no blended score can trade correctness for cost). Model/provider/version are recorded.
 - Constraints audit: `bun run audit:context [--json] [--out <file>]` inventories prompt/tool/checkpoint/doc/task-brief sources, approximate token counts, exact/near duplicate instructions, modal conflict candidates, high-trigger vocabulary and low-signal text. Latest report: `docs/constraints-audit.md`; findings/priorities in vault `2026-12-18-redcell-constraints-audit.md`. Audit is read-only; candidate #2 will use it to tighten mutable context before adding more instructions.
 - Baseline schema v3 pins deterministic + smoke/qualified model task IDs, check inventories and split families; baseline manifest regenerated.
+
+
+## Candidate #2 (2026-12-18, promoted)
+
+- Mutable harness changes: `src/checkpoint.ts` local/internal fixture network guidance no longer conflicts with no-proxy briefs (proxy MUST reminder only for external allowlists); `extension/redcell.ts` explicit scribe finish requirement (call `redcell_write_report` after writeup/replay before ending) + tightened report tool description; `src/report.ts` placeholder lint avoids HTML/attribute `placeholder=` false positives while still flagging TODO/TBD/prose placeholders.
+- Qualified dev (3 trials/task, baseline harness `d192e305`): pass 0.667 -> **1.0** (42/42 checks), cost $0.0900 -> **$0.0736** (-18%), tool calls 45.8 -> **37.8** (-17%).
+- Held-out (3 trials): pass 1.0 -> **1.0** preserved; cost $0.0375 -> $0.0517, tool calls 46.3 -> 52.7 (noisy 3-trial sample; correctness gate held; efficiency secondary).
+- Test added for HTML placeholder false-positive; baseline manifest regenerated after promotion.

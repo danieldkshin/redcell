@@ -74,3 +74,11 @@ Totals: **8582 approx tokens** across audited sources (34313 chars, 367 instruct
 | docs:operator | example/reminder boilerplate | Make sure `tokens=` is populated if the challenge requires a picked-up item first (e.g.… |
 | docs:operator | long/low-density | Provenance/checkpoint:** checkpoints include run id, brief version, validator vs human-promoted provenance, pending approval expiry, saved assets, observed target rate-limit/backoff state, dead-end hy… |
 
+
+
+## Candidate #2 resolution (2026-12-18)
+
+- Proxy conflict fixed in mutable `src/checkpoint.ts`: local/internal allowlist hosts (e.g. `target`) get direct-network guidance, external allowlists keep proxy MUST reminder.
+- Scribe report-completion requirement added to charter/tool description; qualified dev report-complete failures eliminated (6/6 passed post-change).
+- HTML `placeholder=` attribute false-positive fixed in `src/report.ts`.
+- Remaining audit opportunities for later candidates: shorten scribe charter/tool descriptions/operator doc further, trim task-brief boilerplate, keep high-trigger vocabulary limited to true invariants.

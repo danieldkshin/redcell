@@ -60,7 +60,8 @@ export function lintWriteup(markdown: string, ctx: LintCtx): string[] {
     if (!ctx.hasVerified && !/\b(unverified|not solved|unsolved)\b/i.test(tldr)) issues.push('no finding on this challenge is validator-verified: the TL;DR must say "unverified" or "not solved"');
   }
 
-  const ph = /\b(TODO|TBD|PLACEHOLDER|lorem ipsum)\b/i.exec(body) ?? /(^|\s)(\{[A-Z][A-Za-z]+ [A-Za-z ]{1,30}\})/.exec(body);
+  // Ignore HTML/attribute text such as placeholder="username" / placeholder: ...; only prose/standalone placeholder tokens count.
+  const ph = /\b(?:TODO|TBD)\b|lorem ipsum|\bPLACEHOLDER\b(?!\s*[=:])/i.exec(body) ?? /(^|\s)(\{[A-Z][A-Za-z]+ [A-Za-z ]{1,30}\})/.exec(body);
   if (ph) {
     const matched = (ph[2] ?? ph[1] ?? ph[0]).trim();
     const at = body.slice(0, ph.index).split("\n").length;
