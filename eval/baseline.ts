@@ -7,7 +7,7 @@ import { computeHarnessManifest, defaultRepoRoot, verifyFrozenCore, type Harness
 import { EVAL_TASKS } from "./tasks";
 import { MODEL_TASKS, modelTasksDigest } from "./model/tasks";
 
-export const BASELINE_SCHEMA_VERSION = 2;
+export const BASELINE_SCHEMA_VERSION = 3;
 export const BASELINE_FILE = "eval/baseline-manifest.json";
 
 export interface BaselineManifest {

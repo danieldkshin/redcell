@@ -13,6 +13,7 @@ import { defaultRepoRoot } from "../src/harness";
 import { dockerAvailable } from "../src/sandbox";
 import { baselineFileDirty, baselinePath, verifyBaseline, writeBaseline } from "../eval/baseline";
 import { resolveModelTasks, assertValidSplits } from "../eval/model/tasks";
+import { validateAllFixtures, screenRecommendation } from "../eval/model/validate";
 import { compareModelScorecards, runModelEval, type ModelScorecard } from "../eval/model/runner";
 
 const args = process.argv.slice(2);
@@ -44,6 +45,19 @@ if (has("--compare")) {
 }
 
 assertValidSplits();
+if (has("--validate-fixtures")) {
+  const rep = await validateAllFixtures(repoRoot);
+  if (has("--json")) console.log(JSON.stringify(rep, null, 2));
+  else {
+    console.log(`fixture validation: ${rep.ok ? "PASS" : "FAIL"}`);
+    for (const c of rep.splitChecks) console.log(`${c.ok ? "PASS" : "FAIL"} split: ${c.name} — ${c.detail ?? ""}`);
+    for (const f of rep.fixtures) {
+      console.log(`${f.ok ? "PASS" : "FAIL"} fixture ${f.fixture}`);
+      for (const c of f.checks) console.log(`  ${c.ok ? "PASS" : "FAIL"} ${c.name}${c.detail ? " — " + c.detail : ""}`);
+    }
+  }
+  process.exit(rep.ok ? 0 : 1);
+}
 const allowDirty = has("--allow-dirty-frozen");
 const baselineFile = val("--baseline") ?? baselinePath(repoRoot);
 const check = verifyBaseline(repoRoot, baselineFile);
@@ -59,6 +73,7 @@ if (!allowDirty && baselineFile === baselinePath(repoRoot) && baselineFileDirty(
 }
 
 const tasksSpec = val("--tasks") ?? "dev";
+const screenMode = has("--screen");
 let tasks;
 try { tasks = resolveModelTasks(tasksSpec); }
 catch (e: any) { console.error(String(e?.message ?? e)); process.exit(2); }
@@ -83,7 +98,8 @@ else {
   console.log(`overall pass rate: ${scorecard.overall.pass_rate} | checks ${scorecard.overall.checks_passed}/${scorecard.overall.checks_total} | total cost $${scorecard.overall.total_cost_usd}`);
   console.log(`cost by role: ${Object.entries(scorecard.overall.cost_by_role).map(([r, c]) => `${r}=$${c.usd.toFixed(4)} (${c.turns} turns)`).join(", ") || "(none)"}`);
   for (const t of scorecard.tasks) {
-    console.log(`- ${t.id} [${t.split}]: ${t.passed_trials}/${t.trials} trials | checks ${t.checks.filter((c) => c.passed_trials === c.total_trials).length}/${t.checks.length} | cost $${t.metrics.cost_usd} | wall ${t.metrics.wall_ms}ms`);
+    const rec = screenRecommendation(t.passed_trials, t.trials);
+    console.log(`- ${t.id} [${t.split}]: ${t.passed_trials}/${t.trials} trials (${rec}) | checks ${t.checks.filter((c) => c.passed_trials === c.total_trials).length}/${t.checks.length} | cost $${t.metrics.cost_usd} | wall ${t.metrics.wall_ms}ms`);
   }
 }
 const out = val("--out");
@@ -99,4 +115,4 @@ if (out) {
   fs.writeFileSync(file, JSON.stringify(scorecard, null, 2) + "\n");
   console.error(`scorecard written to ${file}`);
 }
-process.exit(scorecard.overall.pass_rate === 1 && scorecard.overall.checks_passed === scorecard.overall.checks_total ? 0 : 1);
+process.exit(screenMode ? 0 : (scorecard.overall.pass_rate === 1 && scorecard.overall.checks_passed === scorecard.overall.checks_total ? 0 : 1));

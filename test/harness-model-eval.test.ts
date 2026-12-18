@@ -9,6 +9,8 @@ import { MODEL_TASKS, resolveModelTasks, assertValidSplits, modelTasksDigest } f
 import { parseSessionCostText, summarizeRunCost, costExceedsLimit } from "../eval/model/cost";
 import { gradeModelRun } from "../eval/model/grade";
 import { compareModelScorecards, shouldStopForCompletion, type ModelScorecard } from "../eval/model/runner";
+import { validateAllFixtures, screenRecommendation } from "../eval/model/validate";
+import { analyzeContext } from "../eval/context-audit";
 import { verifyBaseline } from "../eval/baseline";
 import { defaultRepoRoot } from "../src/harness";
 
@@ -108,7 +110,7 @@ function makeGradedRun(opts: { uncertain?: boolean; reportComplete?: boolean; om
 
 test("model grader checks evidence, validator verification, completion, writeup/report, uncertainty and hash chain", () => {
   const g = makeGradedRun();
-  const cost = { total_usd: 0.02, by_role: { captain: { usd: 0.02, turns: 2, input_tokens: 10, output_tokens: 5, cache_read_tokens: 0, reasoning_tokens: 0 } }, sessions: {} };
+  const cost = { total_usd: 0.02, by_role: { captain: { usd: 0.02, turns: 2, input_tokens: 10, output_tokens: 5, cache_read_tokens: 0, reasoning_tokens: 0, tool_calls: 3, parallel_tool_calls: 1 } }, sessions: {} };
   const ok = gradeModelRun(g.task, g.runDir, g.ctfDir, "eval-model", cost, 12345);
   expect(ok.checks.every((c) => c.ok)).toBe(true);
   expect(ok.metrics.cost_usd).toBe(0.02);
@@ -120,22 +122,26 @@ test("model grader checks evidence, validator verification, completion, writeup/
   expect(res.checks.find((c) => c.name === "expected evidence captured")!.ok).toBe(false);
   expect(res.checks.find((c) => c.name === "report complete")!.ok).toBe(false);
   expect(res.checks.find((c) => c.name === "no uncertain dispatches")!.ok).toBe(false);
+  expect(res.metrics.tool_calls).toBe(3);
+  expect(res.metrics.parallel_tool_calls).toBe(1);
   for (const x of [g, bad]) fs.rmSync(x.runDir, { recursive: true, force: true });
 });
 
-test("splits, baseline v2 and model comparison guardrails", () => {
+test("splits, baseline v3 and model comparison guardrails", () => {
   assertValidSplits();
   const dev = resolveModelTasks("dev");
   const held = resolveModelTasks("heldout");
   expect(dev.every((t) => t.split === "dev")).toBe(true);
   expect(held.every((t) => t.split === "heldout")).toBe(true);
   expect(dev.some((t) => t.fixture.id === "encoding-mock")).toBe(false);
-  expect(held.map((t) => t.fixture.id)).toEqual(["encoding-mock"]);
+  expect(dev.map((t) => t.fixture.id).sort()).toEqual(["snackey-hard", "sqli-hard"]);
+  expect(held.map((t) => t.fixture.id)).toEqual(["multistage-hard"]);
   expect(() => resolveModelTasks("nope")).toThrow(/unknown model eval task/);
   expect(modelTasksDigest(MODEL_TASKS)).toBeTruthy();
   expect(verifyBaseline().ok).toBe(true);
   expect(MODEL_TASKS.length).toBeGreaterThanOrEqual(3);
   expect(FIXTURES.length).toBe(MODEL_TASKS.length);
+  expect(resolveModelTasks("smoke").map((t) => t.fixture.id).sort()).toEqual(["encoding-mock", "snackey-mock", "sqli-mock"]);
 
   const base = {
     schema_version: 2, kind: "model-eval", harness_version: "h", mutable_version: "m", harness_frozen: { "src/broker.ts": "00" },
@@ -160,4 +166,32 @@ test("model runner completion predicate waits for working agents and recent sess
   expect(shouldStopForCompletion({ ...base, allTerminal: false })).toBe(false);
   expect(shouldStopForCompletion({ ...base, lastActivityAt: 25_000 })).toBe(false);
   expect(shouldStopForCompletion({ ...base, now: 15_000 })).toBe(false);
+});
+
+
+test("fixture validation pipeline passes reference/no-op/canary/determinism and split checks", async () => {
+  const rep = await validateAllFixtures(defaultRepoRoot());
+  expect(rep.ok).toBe(true);
+  for (const f of rep.fixtures) {
+    expect(f.ok).toBe(true);
+    expect(f.checks.map((c) => c.name).sort()).toEqual(["canary/wrong-answer floor", "deterministic replay", "no-op floor gap", "reference max reward"]);
+  }
+  expect(screenRecommendation(0, 3)).toBe("never-solved");
+  expect(screenRecommendation(3, 3)).toBe("always-solved");
+  expect(screenRecommendation(1, 3)).toBe("qualified");
+  expect(screenRecommendation(2, 3)).toBe("qualified");
+});
+
+test("context audit inventories sources, duplicates, high-trigger vocabulary and conflicts", () => {
+  const audit = analyzeContext({ repoRoot: defaultRepoRoot() });
+  expect(audit.total_approx_tokens).toBeGreaterThan(1000);
+  const names = audit.sources.map((s) => s.name);
+  expect(names).toContain("extension:scribe");
+  expect(names).toContain("tool-descriptions");
+  expect(names).toContain("checkpoint:specialist");
+  expect(names).toContain("docs:operator");
+  expect(audit.high_trigger.some((h) => h.word === "must")).toBe(true);
+  // checkpoint proxy instruction conflicts with fixture brief "no external proxy"
+  expect(audit.conflict_candidates.some((c) => c.shared.includes("proxy") || c.shared.some((w) => w.includes("proxy")))).toBe(true);
+  void audit.near_duplicates; void audit.duplicates; void audit.directives;
 });

@@ -61,3 +61,11 @@ Design decisions and execution history: BrainLab `99-ai/to-review/2026-12-15-bra
 ## 2026-12-18 12:40 MST: team review of video ideas
 
 - Captain polled specialist-1, specialist-2, scribe on Harness Adapters + DeepSeek RSI video ideas. Consensus: A (qualified/harder eval suite + oracle/floor/determinism validation) useful now top priority; B (correctness-gated efficiency scoring) useful now secondary; C (AI proposer loop) defer until suite has headroom and guarded diff loop; D (LoRA harness adapters) defer RL infra, adopt cheap 2-model transfer check later; E (DeepSeek/RSI) narrow parallel-tool + model-version telemetry only; reject vendor RSI claims/DeepSeek-only playbooks. Pre-run scorer-trust blockers already fixed in `982e22b`. Notes added to vault improvements doc.
+
+## 2026-12-18 13:05 MST: qualified benchmark + constraints audit
+
+- Added harder local fixtures `snackey-hard` (dev web-state), `sqli-hard` (dev web-auth), `multistage-hard` (heldout web-chain); existing fixtures marked `smoke`. Fixture family metadata + disjoint dev/heldout family guard.
+- Added fixture validation pipeline (`eval/model/validate.ts`, `--validate-fixtures`): reference max reward, deterministic replay, no-op floor gap, wrong-answer/canary floor, split/family checks — all 6 fixtures PASS.
+- Added `--screen` labels (qualified/always-solved/never-solved); efficiency scoring correctness-gated: tool_calls, parallel_tool_calls, medians/variance, per-trial values, comparison secondary columns; baseline schema bumped v3 and regenerated.
+- Added constraints audit tooling (`eval/context-audit.ts`, `bin/redcell-context-audit.ts`, `bun run audit:context`). Audit report `docs/constraints-audit.md`: ~8582 approx tokens across audited sources (role prompt + tool descriptions + checkpoint + brief subset ~3.2K tokens); found real proxy conflict (checkpoint/specialist MUST use proxy vs fixture brief "no external proxy"), scribe charter ~1100 tokens, tool descriptions ~920 tokens, operator doc ~3761 tokens appended to operator; high-trigger counts (never 9, must 8, validate 6, always 5, important 4); low-signal candidate snippets. Vault doc `2026-12-18-redcell-constraints-audit.md` created.
+- Verification: `bun test` 67/67 pass; `tsc` clean. No model screening/qualified baseline run yet (awaiting go-ahead; cost ~$0.1-0.3).

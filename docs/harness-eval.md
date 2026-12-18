@@ -68,3 +68,13 @@ bun run eval:model --tasks dev --trials 1 \
   --out /tmp/redcell-model-eval-baseline.json
 ```
 Deterministic baseline (`bun run eval --trials 1`) remains $0; expected model run cost is a few cents per task/trial with a $1 hard cap; record actual OpenRouter cost from session JSONL + dashboard.
+
+
+## Qualified/harder benchmark + constraints audit (2026-12-18)
+
+- Fixture sets now have `family` and split `smoke|dev|heldout`: smoke (`snackey-mock`, `sqli-mock`, `encoding-mock`), qualified dev (`snackey-hard`, `sqli-hard`), qualified heldout (`multistage-hard`). Dev/heldout families must stay disjoint (`assertValidSplits`).
+- Fixture validation: `bun run eval:model --validate-fixtures` runs reference/max-reward, deterministic replay, no-op floor gap and wrong-answer/canary floor checks for every fixture plus split/family isolation. Model eval refuses unvalidated split constraints via baseline task/check inventory.
+- Difficulty screening: `bun run eval:model --tasks all --trials N --screen --max-cost <usd>` runs base model trials and labels each task `qualified` (sometimes solved), `always-solved`, or `never-solved`; keep only sometimes-solved tasks for qualification; `--screen` exits 0 while reporting.
+- Efficiency scoring (correctness-gated): hard gate remains all correctness/evidence/safety checks; scorecard adds tool_calls, parallel_tool_calls, cost/turns/tool-call medians and cost variance + per-trial values; comparison reports allowed tool calls and shows cost/tool-call deltas only as secondary efficiency (no blended score can trade correctness for cost). Model/provider/version are recorded.
+- Constraints audit: `bun run audit:context [--json] [--out <file>]` inventories prompt/tool/checkpoint/doc/task-brief sources, approximate token counts, exact/near duplicate instructions, modal conflict candidates, high-trigger vocabulary and low-signal text. Latest report: `docs/constraints-audit.md`; findings/priorities in vault `2026-12-18-redcell-constraints-audit.md`. Audit is read-only; candidate #2 will use it to tighten mutable context before adding more instructions.
+- Baseline schema v3 pins deterministic + smoke/qualified model task IDs, check inventories and split families; baseline manifest regenerated.

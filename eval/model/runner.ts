@@ -76,10 +76,15 @@ export interface ModelTaskScore {
   pass_rate: number;
   checks: { name: string; passed_trials: number; total_trials: number }[];
   metrics: {
-    wall_ms: number; cost_usd: number; turns: number; input_tokens: number; output_tokens: number;
-    cache_read_tokens: number; reasoning_tokens: number; events: number; breakers: number;
-    uncertain: number; artifacts: number;
+    wall_ms: number; cost_usd: number; cost_usd_median: number; cost_usd_variance: number;
+    turns: number; turns_median: number; tool_calls: number; tool_calls_median: number;
+    input_tokens: number; output_tokens: number; cache_read_tokens: number; reasoning_tokens: number;
+    parallel_tool_calls: number; events: number; breakers: number; uncertain: number; artifacts: number;
   };
+  trial_values: {
+    trial: number; passed: boolean; checks_passed: number; checks_total: number;
+    cost_usd: number; turns: number; tool_calls: number; parallel_tool_calls: number; wall_ms: number;
+  }[];
   failures: { trial: number; check: string; detail?: string }[];
   run_dirs: string[];
   transcripts: Record<string, string[]>;
@@ -321,7 +326,7 @@ export async function runModelEval(opts: ModelEvalOptions): Promise<ModelScoreca
   const manifest = computeHarnessManifest(repoRoot);
   const logger = opts.logger ?? ((m: string) => process.stderr.write(`[model-eval] ${m}\n`));
   const taskScores: ModelTaskScore[] = [];
-  const metricKeys = ["wall_ms", "cost_usd", "turns", "input_tokens", "output_tokens", "cache_read_tokens", "reasoning_tokens", "events", "breakers", "uncertain", "artifacts"] as const;
+  const metricKeys = ["wall_ms", "cost_usd", "turns", "input_tokens", "output_tokens", "cache_read_tokens", "reasoning_tokens", "tool_calls", "parallel_tool_calls", "events", "breakers", "uncertain", "artifacts"] as const;
   const overallMetricSums = Object.fromEntries(metricKeys.map((k) => [k, 0])) as Record<(typeof metricKeys)[number], number>;
   let totalCost = 0;
   const costByRole: Record<string, UsageCost> = {};
@@ -335,6 +340,7 @@ export async function runModelEval(opts: ModelEvalOptions): Promise<ModelScoreca
     const checkCounts = new Map<string, { passed: number; total: number }>(task.checkNames.map((n) => [n, { passed: 0, total: 0 }]));
     const metricSums = Object.fromEntries(metricKeys.map((k) => [k, 0])) as Record<(typeof metricKeys)[number], number>;
     const failures: ModelTaskScore["failures"] = [];
+    const trialValues: ModelTaskScore["trial_values"] = [];
     const runDirs: string[] = [];
     const transcripts: Record<string, string[]> = {};
     let taskPassedTrials = 0;
@@ -342,11 +348,14 @@ export async function runModelEval(opts: ModelEvalOptions): Promise<ModelScoreca
       logger(`starting ${task.id} trial ${t + 1}/${trials} model=${model} maxCost=$${opt.maxCostUsd}`);
       const r = await runTrial(task, opt);
       runDirs.push(r.run_dir);
+      const trialChecksPassed = r.checks.filter((c) => c.ok).length;
+      trialValues.push({ trial: t, passed: r.checks.every((c) => c.ok), checks_passed: trialChecksPassed, checks_total: r.checks.length, cost_usd: r.metrics.cost_usd, turns: r.metrics.turns, tool_calls: r.metrics.tool_calls, parallel_tool_calls: r.metrics.parallel_tool_calls, wall_ms: r.metrics.wall_ms });
       for (const [role, files] of Object.entries(r.transcripts)) transcripts[role] = [...(transcripts[role] ?? []), ...files];
       for (const [role, c] of Object.entries(r.cost_by_role)) {
         const dst = costByRole[role] ?? emptyCost();
         dst.usd += c.usd; dst.turns += c.turns; dst.input_tokens += c.input_tokens; dst.output_tokens += c.output_tokens;
         dst.cache_read_tokens += c.cache_read_tokens; dst.reasoning_tokens += c.reasoning_tokens;
+        dst.tool_calls += c.tool_calls; dst.parallel_tool_calls += c.parallel_tool_calls;
         costByRole[role] = dst;
       }
       const allOk = r.checks.length === task.checkNames.length && r.checks.every((c) => c.ok);
@@ -361,18 +370,33 @@ export async function runModelEval(opts: ModelEvalOptions): Promise<ModelScoreca
       for (const k of metricKeys) metricSums[k] += r.metrics[k];
     }
     const mean = (v: number) => Math.round((v / trials) * 1000) / 1000;
+    const median = (xs: number[]) => { const a = [...xs].sort((x, y) => x - y); return a.length ? Math.round(((a[Math.floor((a.length - 1) / 2)] + a[Math.floor(a.length / 2)]) / 2) * 1000) / 1000 : 0; };
+    const variance = (xs: number[]) => { if (xs.length < 2) return 0; const m = xs.reduce((a, b) => a + b, 0) / xs.length; return Math.round((xs.reduce((a, x) => a + (x - m) ** 2, 0) / xs.length) * 1000) / 1000; };
     const metrics = Object.fromEntries(metricKeys.map((k) => [k, mean(metricSums[k])])) as unknown as ModelTaskScore["metrics"];
+    metrics.cost_usd_median = median(trialValues.map((v) => v.cost_usd));
+    metrics.cost_usd_variance = variance(trialValues.map((v) => v.cost_usd));
+    metrics.turns_median = median(trialValues.map((v) => v.turns));
+    metrics.tool_calls_median = median(trialValues.map((v) => v.tool_calls));
     for (const k of metricKeys) overallMetricSums[k] += metricSums[k] / trials;
     taskScores.push({
       id: task.id, title: task.title, split: task.split, fixture_id: task.fixture.id, model, provider: providerOf(model),
       trials, passed_trials: taskPassedTrials, pass_rate: taskPassedTrials / trials,
       checks: task.checkNames.map((name) => ({ name, passed_trials: checkCounts.get(name)!.passed, total_trials: checkCounts.get(name)!.total })),
-      metrics, failures, run_dirs: runDirs, transcripts,
+      metrics, trial_values: trialValues, failures, run_dirs: runDirs, transcripts,
     });
   }
   totalCost = Math.round(Object.values(costByRole).reduce((a, c) => a + c.usd, 0) * 1e8) / 1e8;
   for (const c of Object.values(costByRole)) c.usd = Math.round(c.usd * 1e8) / 1e8;
   const overallMetrics = Object.fromEntries(metricKeys.map((k) => [k, round(overallMetricSums[k] / Math.max(1, opts.tasks.length))])) as unknown as ModelTaskScore["metrics"];
+  const allTrialCosts = taskScores.flatMap((t) => t.trial_values.map((v) => v.cost_usd));
+  const allTrialTurns = taskScores.flatMap((t) => t.trial_values.map((v) => v.turns));
+  const allTrialTools = taskScores.flatMap((t) => t.trial_values.map((v) => v.tool_calls));
+  const medianOf = (xs: number[]) => { const a = [...xs].sort((x, y) => x - y); return a.length ? round((a[Math.floor((a.length - 1) / 2)] + a[Math.floor(a.length / 2)]) / 2) : 0; };
+  const varOf = (xs: number[]) => { if (xs.length < 2) return 0; const m = xs.reduce((a, b) => a + b, 0) / xs.length; return round(xs.reduce((a, x) => a + (x - m) ** 2, 0) / xs.length); };
+  overallMetrics.cost_usd_median = medianOf(allTrialCosts);
+  overallMetrics.cost_usd_variance = varOf(allTrialCosts);
+  overallMetrics.turns_median = medianOf(allTrialTurns);
+  overallMetrics.tool_calls_median = medianOf(allTrialTools);
   return {
     schema_version: 2,
     kind: "model-eval",
@@ -416,14 +440,14 @@ export function compareModelScorecards(a: ModelScorecard, b: ModelScorecard): Mo
   const regressions: string[] = [];
   const lines: string[] = [`## Model harness comparison`, "", `- A: \`${a.harness_version}\` model \`${a.model}\` trials ${a.trials} cost $${a.overall.total_cost_usd}`, `- B: \`${b.harness_version}\` model \`${b.model}\` trials ${b.trials} cost $${b.overall.total_cost_usd}`];
   if (!compatible) { lines.push("", "**INCOMPATIBLE:** " + reasons.join("; ")); }
-  lines.push("", "| Task | A pass rate | B pass rate | Delta | A cost | B cost |", "|---|---:|---:|---:|---:|---:|");
+  lines.push("", "| Task | A pass rate | B pass rate | Delta | A cost | B cost | A tool calls | B tool calls |", "|---|---:|---:|---:|---:|---:|---:|---:|");
   for (const id of aIds) {
     const ta = a.tasks.find((t) => t.id === id), tb = b.tasks.find((t) => t.id === id);
     const va = ta?.pass_rate ?? 0, vb = tb?.pass_rate ?? 0;
     if (tb && vb < va) regressions.push(`task ${id} pass rate ${va} -> ${vb}`);
-    lines.push(`| ${id} | ${va} | ${vb} | ${(vb - va >= 0 ? "+" : "") + round(vb - va)} | $${ta?.metrics.cost_usd ?? 0} | $${tb?.metrics.cost_usd ?? 0} |`);
+    lines.push(`| ${id} | ${va} | ${vb} | ${(vb - va >= 0 ? "+" : "") + round(vb - va)} | $${ta?.metrics.cost_usd ?? 0} | $${tb?.metrics.cost_usd ?? 0} | ${ta?.metrics.tool_calls ?? 0} | ${tb?.metrics.tool_calls ?? 0} |`);
   }
   if (b.overall.pass_rate < a.overall.pass_rate) regressions.push(`overall pass rate ${a.overall.pass_rate} -> ${b.overall.pass_rate}`);
-  lines.push(`| **overall** | **${a.overall.pass_rate}** | **${b.overall.pass_rate}** | **${(b.overall.pass_rate - a.overall.pass_rate >= 0 ? "+" : "") + round(b.overall.pass_rate - a.overall.pass_rate)}** | **$${a.overall.total_cost_usd}** | **$${b.overall.total_cost_usd}** |`);
+  lines.push(`| **overall** | **${a.overall.pass_rate}** | **${b.overall.pass_rate}** | **${(b.overall.pass_rate - a.overall.pass_rate >= 0 ? "+" : "") + round(b.overall.pass_rate - a.overall.pass_rate)}** | **$${a.overall.total_cost_usd}** | **$${b.overall.total_cost_usd}** | **${a.overall.metrics.tool_calls}** | **${b.overall.metrics.tool_calls}** |`);
   return { compatible, reasons, regressions, markdown: lines.join("\n") + "\n" };
 }

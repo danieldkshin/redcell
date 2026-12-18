@@ -12,7 +12,8 @@
     "build:sandbox": "docker build -f docker/Sandbox.Dockerfile -t redcell-sandbox:local .",
     "build:proxy-test": "docker build -f docker/ProxyTest.Dockerfile -t redcell-proxy-test:local .",
     "eval": "bun bin/redcell-eval.ts",
-    "eval:model": "bun bin/redcell-model-eval.ts"
+    "eval:model": "bun bin/redcell-model-eval.ts",
+    "audit:context": "bun bin/redcell-context-audit.ts"
   },
   "devDependencies": {
     "bun-types": "^1.4.5",

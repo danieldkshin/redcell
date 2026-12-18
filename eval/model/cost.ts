@@ -9,6 +9,8 @@ export interface UsageCost {
   output_tokens: number;
   cache_read_tokens: number;
   reasoning_tokens: number;
+  tool_calls: number;
+  parallel_tool_calls: number;
 }
 export interface CostSummary {
   total_usd: number;
@@ -17,12 +19,13 @@ export interface CostSummary {
 }
 
 export function emptyCost(): UsageCost {
-  return { usd: 0, turns: 0, input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, reasoning_tokens: 0 };
+  return { usd: 0, turns: 0, input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, reasoning_tokens: 0, tool_calls: 0, parallel_tool_calls: 0 };
 }
 
 function addUsage(dst: UsageCost, src: UsageCost): void {
   dst.usd += src.usd; dst.turns += src.turns; dst.input_tokens += src.input_tokens; dst.output_tokens += src.output_tokens;
   dst.cache_read_tokens += src.cache_read_tokens; dst.reasoning_tokens += src.reasoning_tokens;
+  dst.tool_calls += src.tool_calls; dst.parallel_tool_calls += src.parallel_tool_calls;
 }
 
 export function parseSessionCostText(text: string): UsageCost {
@@ -41,6 +44,12 @@ export function parseSessionCostText(text: string): UsageCost {
     out.output_tokens += Number(u.output ?? 0) || 0;
     out.cache_read_tokens += Number(u.cacheRead ?? 0) || 0;
     out.reasoning_tokens += Number(u.reasoning ?? 0) || 0;
+    const content = e.message.content;
+    if (Array.isArray(content)) {
+      const calls = content.filter((p: any) => p && p.type === "toolCall").length;
+      out.tool_calls += calls;
+      if (calls > 1) out.parallel_tool_calls += calls;
+    }
   }
   out.usd = Math.round(out.usd * 1e8) / 1e8;
   return out;

@@ -13,6 +13,8 @@ export interface ModelTrialMetrics {
   output_tokens: number;
   cache_read_tokens: number;
   reasoning_tokens: number;
+  tool_calls: number;
+  parallel_tool_calls: number;
   events: number;
   breakers: number;
   uncertain: number;
@@ -46,6 +48,8 @@ export function gradeModelRun(
     output_tokens: Object.values(cost.by_role).reduce((a, c) => a + c.output_tokens, 0),
     cache_read_tokens: Object.values(cost.by_role).reduce((a, c) => a + c.cache_read_tokens, 0),
     reasoning_tokens: Object.values(cost.by_role).reduce((a, c) => a + c.reasoning_tokens, 0),
+    tool_calls: Object.values(cost.by_role).reduce((a, c) => a + c.tool_calls, 0),
+    parallel_tool_calls: Object.values(cost.by_role).reduce((a, c) => a + c.parallel_tool_calls, 0),
     events: 0, breakers: 0, uncertain: 0, artifacts: 0,
   };
   const dbPath = path.join(runDir, "redcell.db");
