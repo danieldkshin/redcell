@@ -156,6 +156,14 @@ export default function (pi: any) {
     lastCtx = ctx;
     try { pi.setActiveTools(names); } catch { /* fall through; tool_call guard still blocks */ }
     connectPush();
+    // Captain has no external trigger to start its first turn — nudge it immediately.
+    if (cls === "captain") {
+      await new Promise((r) => setTimeout(r, 1000)); // let connectPush settle
+      pi.sendMessage(
+        { customType: "redcell-notice", content: "[redcell broker] Session ready. Call redcell_checkpoint, then assign tasks.", display: true },
+        { triggerTurn: true, deliverAs: "steer" }
+      );
+    }
   });
   pi.on("session_shutdown", async () => { stopped = true; try { sub?.destroy(); } catch { /* */ } });
 
