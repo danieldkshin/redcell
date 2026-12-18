@@ -5,6 +5,7 @@ import { ArtifactStore } from "../src/artifacts";
 import { Broker } from "../src/broker";
 import { defaultConfig, mergeConfig, type Config } from "../src/config";
 import { sha256 } from "../src/hash";
+import { clientAttestation } from "../src/attest";
 import { Store } from "../src/store";
 import type { ExecResult, Executor, Notifier, Submitter } from "../src/types";
 
@@ -31,11 +32,12 @@ export function harness(over: Partial<Config> = {}, submitter?: Submitter) {
   const notifier = new FakeNotifier();
   const broker = new Broker({ store, artifacts, config, executor, notifier, submitter, now });
   const tokens = broker.issueTokens();
-  const call = (role: string, op: string, args: any = {}) => broker.handle(tokens[role], op, args);
+  const client = (role: string) => clientAttestation(role, broker.runId);
+  const call = (role: string, op: string, args: any = {}) => broker.handle(tokens[role], op, args, client(role));
   const code = async (p: Promise<any>) => { try { await p; return "ok"; } catch (e: any) { return e.code ?? "error:" + e.message; } };
   /** captain assigns a task to specialist-1; returns task_id */
   const assign = async (assignee = "specialist-1", challenge = "c1") => (await call("captain", "post", { kind: "task", body: { goal: "g", assignee, challenge } })).task_id as string;
-  return { dir, clock, config, store, artifacts, executor, notifier, broker, tokens, call, code, assign, sha256 };
+  return { dir, clock, config, store, artifacts, executor, notifier, broker, tokens, client, call, code, assign, sha256 };
 }
 
 /** A writeup body that satisfies the spec. `art` is an artifact hash for the challenge. */

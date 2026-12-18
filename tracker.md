@@ -1,9 +1,9 @@
 ---
 status: active
-current_step: allowlisted proxy built; read-only SQL challenge access verified
+current_step: P0 process hardening implemented (run identity/lock, fail-closed attestation, kill/crash hygiene, checkpoint/brief provenance, run-scoped sessions)
 next_action: agree bounded SQL objective run; then start redcell roles
 blocked_by: live solve scope approval
-last_updated: 2026-12-17
+last_updated: 2026-12-18
 ---
 
 # redcell tracker
@@ -17,3 +17,9 @@ Design decisions and execution history: BrainLab `99-ai/to-review/2026-12-15-bra
 - Read-only check through a scripted broker specialist: initial login page HTTP 200; one session cookie; repeat GET with cookie jar succeeds. Direct sandbox bypass fails. No LLM roles launched, login attempted, reset, injection or completion.
 - Cookie-count diagnostic initially had an awk quoting error; corrected with a count-only check. Docker cp into the read-only container failed; the private runtime URL was then streamed into sandbox tmpfs through docker exec. Neither failure changed the target.
 - Evidence retained in private runtime `~/.redcell/sqli-access/`; all event containers/network removed. `.DS_Store` left untouched. No push.
+
+## 2026-12-18 10:20 MST: P0 process hardening
+
+- Implemented P0 plan from team audit: run identity/manifest + single-writer `broker.lock` + stale-crash archive; broker-side extension/tool-manifest attestation (`src/attest.ts`); idempotent kill with fallback kill record and process/tail/broker reaping; run-scoped fresh broker sessions; brief versioning/history; checkpoint provenance (validator vs human-promoted), approval expiry/escalation, saved-asset manifest, observed 429/backoff, dead-end hypotheses and next action; scribe history-completion guardrail; URL token/dna secret auto-redaction; archive-aware offline report rebuild (`src/session-audit.ts`).
+- Docs updated: `docs/operator.md` section 0 + launch checklist; `ARCHITECTURE.md` P0 hardening notes.
+- Verification: `bun test` 55/55 pass; `tsc --noEmit` clean; `bun run gate` 10/10 pass (real Docker gate). Stray `sessions/holiday-hack-2026-5n4ck3y` removed. All changes committed locally; push status per vault-guard.

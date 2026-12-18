@@ -6,6 +6,7 @@ import { startServers, request } from "../src/server";
 import { defaultConfig } from "../src/config";
 import { verifyLaunchRecord, writeLaunchRecord } from "../src/launch";
 import { harness } from "./helpers";
+import { clientAttestation } from "../src/attest";
 
 test("socket round trip with per-role tokens; admin socket needs the operator token", async () => {
   const h = harness();
@@ -13,13 +14,15 @@ test("socket round trip with per-role tokens; admin socket needs the operator to
   const srv = startServers(h.broker, { sock, adminSock: asock, adminToken: "admin-secret", tickMs: 60_000 });
   await Bun.sleep(50);
   expect(fs.statSync(sock).mode & 0o777).toBe(0o600);
-  const ok = await request(sock, { id: 1, token: h.tokens["captain"], op: "ping" });
+  const cin = clientAttestation("captain", h.broker.runId);
+  const cout = clientAttestation("specialist-2", h.broker.runId);
+  const ok = await request(sock, { id: 1, token: h.tokens["captain"], op: "ping", client: cin });
   expect(ok.ok).toBe(true);
   expect(ok.result.role).toBe("captain");
   const bad = await request(sock, { id: 2, token: "wrong", op: "ping" });
   expect(bad.error.code).toBe("unauthorized");
   // A4: one role's token never acts as another role
-  const cross = await request(sock, { id: 3, token: h.tokens["specialist-2"], op: "post", args: { kind: "task", body: { goal: "g", assignee: "specialist-1", challenge: "c" } } });
+  const cross = await request(sock, { id: 3, token: h.tokens["specialist-2"], op: "post", args: { kind: "task", body: { goal: "g", assignee: "specialist-1", challenge: "c" } }, client: cout });
   expect(cross.error.code).toBe("forbidden_kind");
   expect((await request(asock, { token: "no", op: "status" })).error.code).toBe("unauthorized");
   expect((await request(asock, { token: "admin-secret", op: "status" })).ok).toBe(true);
@@ -27,7 +30,7 @@ test("socket round trip with per-role tokens; admin socket needs the operator to
   expect((await request(asock, { token: h.tokens["captain"], op: "kill" })).error.code).toBe("unauthorized");
   const k = await request(asock, { token: "admin-secret", op: "kill", args: {} });
   expect(k.ok).toBe(true);
-  expect((await request(sock, { id: 4, token: h.tokens["captain"], op: "ping" })).error.code).toBe("halted");
+  expect((await request(sock, { id: 4, token: h.tokens["captain"], op: "ping", client: cin })).error.code).toBe("halted");
   srv.close();
 });
 

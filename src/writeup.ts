@@ -18,7 +18,7 @@ export function slug(s: string): string {
 
 export interface WriteupInput {
   ctfDir: string; event: string; challenge: string; markdown: string; secrets: string[];
-  verified: boolean; now: Date; eventsJsonl?: string;
+  verified: boolean; verifiedByValidator?: boolean; now: Date; eventsJsonl?: string;
   appendices?: string;
 }
 
@@ -45,7 +45,7 @@ export function writeWriteup(i: WriteupInput): { path: string } {
     "provenance: \"written by the redcell scribe from the broker history; review before relying on it\"", "tags: [ctf, redcell]", "---", "",
   ].join("\n");
   const head = [`# ${i.challenge.replace(/\n/g, " ")}`, "", "| Field | Value |", "|---|---|", `| Event | ${slug(i.event)} |`, `| Challenge | ${i.challenge.replace(/\|/g, "/")} |`,
-    `| Status | ${i.verified ? "solved, validator-verified" : "NOT verified (see Appendix A)"} |`, `| Written by | redcell scribe, from the broker history (auto-draft, unreviewed) |`, "", ""].join("\n");
+    `| Status | ${i.verified ? (i.verifiedByValidator === false ? "solved, human-promoted (not validator-verified)" : "solved, validator-verified") : "NOT verified (see Appendix A)"} |`, `| Written by | redcell scribe, from the broker history (auto-draft, unreviewed) |`, "", ""].join("\n");
   const appx = i.appendices ? "\n" + redact(i.appendices, i.secrets).trim() + "\n" : "";
   fs.writeFileSync(file, fm + head + body + "\n" + appx);
   if (i.eventsJsonl !== undefined) fs.writeFileSync(path.join(dir, "events.jsonl"), redact(i.eventsJsonl, i.secrets));

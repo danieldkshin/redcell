@@ -8,7 +8,9 @@ import * as net from "node:net";
 const ROLE = process.env.REDCELL_ROLE ?? "";
 const SOCK = process.env.REDCELL_SOCK ?? "";
 const TOKEN_FILE = process.env.REDCELL_TOKEN_FILE ?? "";
+const RUN_ID = process.env.REDCELL_RUN_ID ?? "";
 const cls = ROLE === "captain" ? "captain" : ROLE.startsWith("specialist") ? "specialist" : ROLE === "scribe" ? "scribe" : "";
+let CLIENT: any = { kind: "redcell-extension", protocol: 1, role: ROLE, run_id: RUN_ID, tools: [] };
 
 const token = () => fs.readFileSync(TOKEN_FILE, "utf8").trim();
 
@@ -17,7 +19,7 @@ function call(op: string, args: Record<string, unknown> = {}, timeoutMs = 60_000
     const c = net.createConnection(SOCK);
     let buf = "";
     const t = setTimeout(() => { c.destroy(); reject(new Error("broker timeout")); }, timeoutMs);
-    c.on("connect", () => c.write(JSON.stringify({ id: 1, token: token(), op, args }) + "\n"));
+    c.on("connect", () => c.write(JSON.stringify({ id: 1, token: token(), op, args, client: CLIENT }) + "\n"));
     c.on("data", (d) => {
       buf += d.toString();
       const i = buf.indexOf("\n");
@@ -152,11 +154,19 @@ export default function (pi: any) {
   }
 
   const names = tools.map((t) => t.name);
+  CLIENT = { kind: "redcell-extension", protocol: 1, role: ROLE, run_id: RUN_ID, tools: names };
 
   // ----- lifecycle -----
   pi.on("session_start", async (_e: any, ctx: any) => {
     lastCtx = ctx;
     try { pi.setActiveTools(names); } catch { /* fall through; tool_call guard still blocks */ }
+    // Fail closed: the broker must recognize this role, run id and pinned tool manifest.
+    try { await call("ping"); }
+    catch (e: any) {
+      stopped = true;
+      pi.sendMessage({ customType: "redcell-notice", content: `[redcell broker] handshake failed (${String(e?.message ?? e)}). Role is stopped; fix the launcher/broker and restart.`, display: true }, { triggerTurn: false });
+      return;
+    }
     connectPush();
     // Persistent sessions may contain halt/kill notices from an earlier run. Supersede them
     // with an authoritative current-run notice so a resumed role does not stay halted.
@@ -241,7 +251,7 @@ export default function (pi: any) {
     const c = net.createConnection(SOCK);
     sub = c;
     let buf = "";
-    c.on("connect", () => c.write(JSON.stringify({ id: 0, token: token(), op: "subscribe" }) + "\n"));
+    c.on("connect", () => c.write(JSON.stringify({ id: 0, token: token(), op: "subscribe", client: CLIENT }) + "\n"));
     c.on("data", (d) => {
       buf += d.toString();
       let i: number;

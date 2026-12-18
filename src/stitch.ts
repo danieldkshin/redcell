@@ -68,6 +68,18 @@ export function challengeWriteups(ctfDir: string, event: string) {
 
 export function buildReport(i: StitchInput): { markdown: string; complete: boolean; challenges: number; verified: number } {
   const ws = challengeWriteups(i.ctfDir, i.event);
+  const findingRows = i.store.db.query("SELECT id, challenge, state FROM findings").all() as { id: number; challenge: string; state: string }[];
+  const valRows = i.store.events().filter((e) => e.kind === "validation").map((e) => ({ role: e.role, b: JSON.parse(e.body) as any }));
+  const lastPass = new Map<number, string>();
+  for (const v of valRows) if (v.b.result === "pass") lastPass.set(Number(v.b.finding_id), v.role);
+  const kindByChallenge = new Map<string, "validator" | "human">();
+  for (const f of findingRows) {
+    if (f.state !== "verified") continue;
+    const role = lastPass.get(Number(f.id));
+    if (role === "human") { if (!kindByChallenge.has(f.challenge)) kindByChallenge.set(f.challenge, "human"); }
+    else kindByChallenge.set(f.challenge, "validator");
+  }
+  const humanPromoted = (w: { slug: string; verified: boolean }) => w.verified && kindByChallenge.get(w.slug) === "human";
   const summaryFile = path.join(i.ctfDir, slug(i.event), "_report-summary.md");
   const summary = fs.existsSync(summaryFile) ? parseFrontmatter(fs.readFileSync(summaryFile, "utf8")).body.trim() : "";
   const verified = ws.filter((w) => w.verified).length;
@@ -80,9 +92,14 @@ export function buildReport(i: StitchInput): { markdown: string; complete: boole
   L.push("## Executive summary", "");
   L.push(summary ? demote(summary, 1) : "_The executive summary has not been written yet. The scribe writes it with `redcell_write_report`; this report is not complete without it._", "");
   L.push("### Results at a glance", "", "| Challenge | Status | Summary |", "|---|---|---|");
-  for (const w of ws) L.push(`| [${w.title}](#${w.slug}) | ${w.verified ? "solved, validator-verified" : "**not verified**"} | ${w.tldr.replace(/\|/g, "/").slice(0, 220)} |`);
+  const humanCount = ws.filter(humanPromoted).length;
+  const validatorCount = verified - humanCount;
+  for (const w of ws) {
+    const status = !w.verified ? "**not verified**" : humanPromoted(w) ? "solved, human-promoted (not validator-verified)" : "solved, validator-verified";
+    L.push(`| [${w.title}](#${w.slug}) | ${status} | ${w.tldr.replace(/\|/g, "/").slice(0, 220)} |`);
+  }
   if (ws.length === 0) L.push("| (no writeups yet) | | |");
-  L.push("", `Counts come from the broker: ${ws.length} challenge(s) written up, ${verified} validator-verified, ${ws.length - verified} not verified.`, "");
+  L.push("", `Counts come from the broker: ${ws.length} challenge(s) written up, ${validatorCount} validator-verified${humanCount ? `, ${humanCount} human-promoted` : ""}, ${ws.length - verified} not verified.`, "");
 
   L.push("## Methodology and AI orchestration", "");
   L.push(fs.readFileSync(i.chapterPath, "utf8").replace(/^<!--[\s\S]*?-->\s*/, "").trim(), "");
@@ -96,7 +113,9 @@ export function buildReport(i: StitchInput): { markdown: string; complete: boole
   L.push(`| Approvals requested / approved / rejected / expired | ${c("approval-request")} / ${c("approval_state", (b) => b.state === "approved")} / ${c("approval_state", (b) => b.state === "rejected")} / ${c("approval_state", (b) => b.state === "expired")} |`);
   const human = body.filter((e) => e.role === "human").map((e) => `#${e.seq} ${e.kind}`);
   L.push(`| Human interventions | ${human.length ? human.join(", ") : "none"} |`);
-  L.push(`| Halts / kills | ${c("halt")} / ${c("kill")} |`, "");
+  L.push(`| Halts / kills | ${c("halt")} / ${c("kill")} |`);
+  if (i.config.runId) L.push(`| Run id | ${i.config.runId} |`);
+  L.push("");
 
   L.push("## Findings", "");
   for (const w of ws) {
@@ -110,14 +129,19 @@ export function buildReport(i: StitchInput): { markdown: string; complete: boole
   const unc = body.filter((e) => e.kind === "attempt" && e.b.state === "uncertain").length;
   L.push("", `- Actions with an unknown outcome (uncertain): ${unc}. They were never retried automatically.`);
   L.push(`- Loop-breaker trips: ${c("breaker")}; halts: ${c("halt")}; kills: ${c("kill")}.`);
-  L.push("- Verified means a validator confirmed a specific check on saved output. It does not rank the finding or exclude other explanations.");
+  if (humanCount) L.push(`- Human-promoted challenges (not validator-verified): ${ws.filter(humanPromoted).map((w) => w.title).join(", ")}.`);
+  L.push("- Verified means a validator confirmed a specific check on saved output (unless explicitly marked human-promoted). It does not rank the finding or exclude other explanations.");
   L.push("- Only targets on the event allowlist were touched; anything else was not tested.", "");
 
   L.push("## Appendices", "", "Verification record, verbatim command log and orchestration record for each challenge, written by the broker.", "");
   for (const w of ws) if (w.appendix) L.push(`### ${w.title}`, "", demote(w.appendix, 2), "");
 
   const complete = !!summary && ws.length > 0;
-  const fm = ["---", "type: note", "author: ai", `created: ${i.now.toISOString().slice(0, 10)}`, `event: ${slug(i.event)}`, "status: auto-draft", `complete: ${complete}`, `verified_challenges: ${verified}/${ws.length}`, "tags: [ctf, report, redcell]", "---", ""].join("\n");
+  const fmLines = ["---", "type: note", "author: ai", `created: ${i.now.toISOString().slice(0, 10)}`, `event: ${slug(i.event)}`, "status: auto-draft", `complete: ${complete}`, `verified_challenges: ${verified}/${ws.length}`];
+  if (humanCount) fmLines.push(`human_promoted_challenges: ${humanCount}/${ws.length}`);
+  if (i.config.runId) fmLines.push(`run_id: ${i.config.runId}`);
+  fmLines.push("tags: [ctf, report, redcell]", "---", "");
+  const fm = fmLines.join("\n");
   return { markdown: fm + L.join("\n") + "\n", complete, challenges: ws.length, verified };
 }
 

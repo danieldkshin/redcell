@@ -29,7 +29,7 @@ The redcell team is a set of long-lived Pi sessions — `captain`, `specialist-1
   - Middle column: `specialist-1` (top), `operator` (bottom)
   - Right column: `specialist-2` (top), `control` (middle), `broker-log` (bottom)
 
-`redcell-launch` points its broker role processes at the same `sessions/<role>/` directories, so keep those folders as the canonical session store. Older per-run sessions remain there too; prefer `--session <id>` when you need to avoid ambiguity.
+These are the **standing operator-managed team sessions** (used for planning, audits, retrospectives and operator work). They are separate from broker-driven challenge runs: `redcell-launch` starts **fresh, run-scoped** role sessions under `~/.redcell/<event>-<challenge>/sessions/<role>/` (and `sessions/operator/`), so their transcripts archive with the run and never carry stale authority/context into a new engagement. Durable knowledge for runs comes from the broker SQLite/events/artifacts/recall plus the reconstructed checkpoint.
 
 ---
 
@@ -85,7 +85,17 @@ Save both full responses (-i) as artifacts. Post finding with both hashes.
 ```bash
 redcell-launch <event> <challenge-slug>
 ```
-If a previous run was killed, the dir is auto-cleaned and config is preserved. The captain gets a nudge 1 second after session start and self-starts. Launcher role processes use the same `~/Documents/redcell/sessions/<role>/` session directories as the standing team sessions; see section 0 for the manual resume procedure and cwd caveat.
+If a previous run was killed or left a stale crash lock, the dir is archived to `_versions/<timestamp>` and config is preserved; the new run gets a fresh run id and tokens. The captain gets a nudge 1 second after session start and self-starts. Broker-managed roles use fresh run-scoped sessions under the run dir; standing team sessions in `sessions/<role>/` are not mixed into runs. See section 0 for the manual team-session resume procedure.
+
+### P0 hardening behavior (operator checklist)
+- **Fail closed:** the broker refuses role ops without a valid token + run id + the pinned extension/tool-manifest handshake (`src/attest.ts`); a plain Pi session cannot act as a role. The extension verifies the handshake on `session_start`.
+- **Single writer:** `broker.lock` prevents a duplicate broker for the same run; stale locks are replaced, and `redcell-launch` archives stale/crashed run dirs before starting fresh.
+- **Kill:** `redcell-kill` records the kill (and a fallback DB kill event if the admin socket is unreachable), revokes tokens, stops containers, then reaps role Pi processes, the tail watcher and the broker. DB/events/artifacts are never deleted; `broker.sock`/`admin.sock` are cleaned by the broker on exit.
+- **Brief versioning:** fresh launches increment `briefVersion`, record `briefRunId`, and archive older `taskDescription` text under `briefHistory` (shown as historical in checkpoints).
+- **Provenance/checkpoint:** checkpoints include run id, brief version, validator vs human-promoted provenance, pending approval expiry, saved assets, observed target rate-limit/backoff state, dead-end hypotheses and a broker-authored next action.
+- **Post-run access:** `bun bin/redcell-report.ts <event>` rebuilds from the newest live or `_versions/<ts>` run dir with no broker running; `src/session-audit.ts` resolves archived runs.
+- **Scribe guardrail:** `redcell_write_writeup` fails with `history_incomplete` until the scribe has paged `redcell_history` to its final page (`more=false`).
+- **Redaction minimum:** `redcell-init` adds URL `tokens`/`dna` values to config `secrets`; config merging also auto-extracts them from the brief.
 
 ---
 

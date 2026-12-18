@@ -3,6 +3,7 @@ import * as path from "node:path";
 import { CHECKPOINT_CAP_CHARS } from "../src/checkpoint";
 import { request, startServers } from "../src/server";
 import { harness } from "./helpers";
+import { clientAttestation } from "../src/attest";
 
 test("checkpoint separates verified from unverified, is deterministic, and scopes specialists to their challenge", async () => {
   const h = harness();
@@ -70,9 +71,9 @@ test("subscribe over the socket delivers pushes to the extension", async () => {
   const c = net.createConnection(sock);
   const lines: string[] = [];
   c.on("data", (d) => lines.push(...d.toString().split("\n").filter(Boolean)));
-  c.write(JSON.stringify({ id: 1, token: h.tokens["specialist-1"], op: "subscribe" }) + "\n");
+  c.write(JSON.stringify({ id: 1, token: h.tokens["specialist-1"], op: "subscribe", client: clientAttestation("specialist-1", h.broker.runId) }) + "\n");
   await Bun.sleep(100);
-  await request(sock, { id: 2, token: h.tokens["captain"], op: "post", args: { kind: "task", body: { goal: "find it", assignee: "specialist-1", challenge: "web-1" } } });
+  await request(sock, { id: 2, token: h.tokens["captain"], op: "post", args: { kind: "task", body: { goal: "find it", assignee: "specialist-1", challenge: "web-1" } }, client: clientAttestation("captain", h.broker.runId) });
   await Bun.sleep(100);
   expect(lines.some((l) => l.includes('"push"') && l.includes("New task T1"))).toBe(true);
   c.destroy(); srv.close();

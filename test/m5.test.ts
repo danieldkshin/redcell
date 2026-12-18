@@ -65,6 +65,7 @@ test("scribe writer: broker stamps frontmatter, redacts our secrets, keeps draft
   expect(await h.code(h.call("specialist-1", "write_writeup", { challenge: "web-1", markdown: "x" }))).toBe("forbidden");
   expect(await h.code(h.call("scribe", "write_writeup", { challenge: "no-such", markdown: "x" }))).toBe("bad_ref");
 
+  await h.call("scribe", "history", { challenge: "web-1", limit: 200 });
   const md = "---\nstatus: reviewed\nverified: false\n---\n" + goodWriteup(a, { extra: "\nThe key was SECRET-TOKEN-123 in the config.\n" });
   const r = await h.call("scribe", "write_writeup", { challenge: "web-1", markdown: md });
   expect(r.path).toBe("holiday-test/web-1/writeup.md");
@@ -100,6 +101,7 @@ test("path traversal in challenge names cannot escape 44-ctf", async () => {
   const a = h.artifacts.put("evidence for traversal", { task_id: "T1", challenge: "../../etc/evil", role: "specialist-1" });
   const f = await h.call("specialist-1", "post", { kind: "finding", body: { claim: "c", evidence: [a] } });
   await h.call("captain", "validate", { finding_id: f.finding_id, validator: "output_match", params: { artifact: a, pattern: "evidence for" } });
+  await h.call("scribe", "history", { challenge: "../../etc/evil", limit: 200 });
   const r = await h.call("scribe", "write_writeup", { challenge: "../../etc/evil", markdown: goodWriteup(a) });
   expect(path.resolve(fs.realpathSync(dir), r.path).startsWith(fs.realpathSync(dir) + path.sep)).toBe(true);
   expect(r.path).not.toContain("..");

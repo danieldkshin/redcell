@@ -1,6 +1,7 @@
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import { ArtifactStore, CapReached } from "./artifacts";
+import { checkAttestation } from "./attest";
 import { buildCheckpoint, buildHistory } from "./checkpoint";
 import type { Recall } from "./recall";
 import { redact as redactSecrets } from "./artifacts";
@@ -28,6 +29,8 @@ export interface BrokerDeps {
   /** If this file exists the team is killed (out-of-band kill when the broker is unreachable). */
   killFile?: string;
   recall?: Recall;
+  /** Run identity/epoch for attestation and provenance. Stored in DB meta. */
+  runId?: string;
 }
 
 export class Broker {
@@ -37,9 +40,15 @@ export class Broker {
   private captainLastSeen: number;
   private startedAt: number;
   private subs = new Map<string, Set<(m: { text: string; seq?: number; topic: string }) => void>>();
+  readonly runId: string;
+  private escalatedApprovals = false;
 
   constructor(private d: BrokerDeps) {
     this.now = d.now ?? d.store.now;
+    const savedRun = d.store.getMeta("run_id");
+    if (savedRun && d.runId && savedRun !== d.runId) throw new BrokerError("run_mismatch", `broker run id ${d.runId} does not match existing run ${savedRun}`);
+    this.runId = d.runId ?? savedRun ?? randomUUID();
+    if (!savedRun) d.store.setMeta("run_id", this.runId);
     this.startedAt = Number(d.store.getMeta("started_at") ?? this.now());
     if (!d.store.getMeta("started_at")) d.store.setMeta("started_at", String(this.startedAt));
     this.captainLastSeen = this.now();
@@ -70,8 +79,17 @@ export class Broker {
     const roles = to === "all" ? this.d.config.roles.map((r) => r.role) : to;
     for (const r of new Set(roles)) for (const fn of this.subs.get(r) ?? []) { try { fn({ topic, text, seq }); } catch { /* subscriber gone */ } }
   }
-  /** Authenticate a token for the subscribe channel (no rate-limit accounting). */
-  authRole(token: unknown): Identity { if (this.isHalted()) throw new BrokerError("halted", "team is halted"); return this.auth(token); }
+  private attest(id: Identity, client: unknown): void {
+    const err = checkAttestation(id.role, this.runId, client);
+    if (err) throw new BrokerError(err.code, err.message);
+  }
+  /** Authenticate a token + extension manifest for the subscribe channel (no rate-limit accounting). */
+  authRole(token: unknown, client?: unknown): Identity {
+    if (this.isHalted()) throw new BrokerError("halted", "team is halted");
+    const id = this.auth(token);
+    this.attest(id, client);
+    return id;
+  }
 
   // ---------- identity ----------
   /** Issue fresh per-role tokens. Plaintext is returned once to the launcher; only hashes persist. */
@@ -123,12 +141,13 @@ export class Broker {
   }
 
   // ---------- gate in front of every role request ----------
-  private gate(token: unknown): Identity {
+  private gate(token: unknown, client?: unknown): Identity {
     if (this.d.killFile && fs.existsSync(this.d.killFile) && this.d.store.getMeta("killed") !== "1") {
       this.d.store.tx(() => { this.d.store.setMeta("halted", "1"); this.d.store.setMeta("killed", "1"); this.d.store.setMeta("revoked", "1"); this.tokens.clear(); this.d.store.setMeta("token_hashes", "{}"); this.emit(BROKER, "none", "kill", { by: "kill-file" }); });
     }
     if (this.isHalted()) throw new BrokerError("halted", "team is halted");
     const id = this.auth(token);
+    this.attest(id, client);
     const now = this.now();
     // wall-clock budget (0 = unlimited)
     if (this.d.config.budgetWallMs > 0 && now - this.startedAt >= this.d.config.budgetWallMs) { this.halt("wall-clock budget exhausted"); throw new BrokerError("halted", "budget exhausted"); }
@@ -166,8 +185,8 @@ export class Broker {
   }
 
   // ---------- role operations ----------
-  async handle(token: unknown, op: string, args: any = {}): Promise<any> {
-    const id = this.gate(token);
+  async handle(token: unknown, op: string, args: any = {}, client?: unknown): Promise<any> {
+    const id = this.gate(token, client);
     switch (op) {
       case "ping": return { role: id.role, halted: false, captain_down: this.captainDown };
       case "post": return this.post(id, args);
@@ -200,6 +219,10 @@ export class Broker {
       taskDescription: this.d.config.taskDescription ?? "",
       hasProxy,
       allowlist: allowlistHosts,
+      runId: this.runId,
+      briefVersion: this.d.config.briefVersion,
+      briefRunId: this.d.config.briefRunId,
+      briefHistory: this.d.config.briefHistory,
     }) };
   }
 
@@ -208,7 +231,14 @@ export class Broker {
     let challenge = String(args.challenge ?? "");
     if (cls === "specialist") challenge = this.leaseFor(id).challenge; // own challenge only
     if (!challenge) throw new BrokerError("bad_args", "challenge required");
-    return buildHistory(this.d.store, challenge, Number(args.from_seq ?? 0), Number(args.limit ?? 100));
+    const out = buildHistory(this.d.store, challenge, Number(args.from_seq ?? 0), Number(args.limit ?? 100));
+    // Scribe paging guardrail: only record completion when the final page was reached.
+    if (cls === "scribe" && !out.more && out.events.length > 0) {
+      const tail = Math.max(...out.events.map((e: any) => Number(e.seq) || 0));
+      const prev = Number(this.d.store.getMeta(`history_done:${challenge}`) ?? 0);
+      this.d.store.setMeta(`history_done:${challenge}`, String(Math.max(prev, tail)));
+    }
+    return out;
   }
 
   private recall(id: Identity, args: { query?: string; k?: number }) {
@@ -225,7 +255,15 @@ export class Broker {
     if (!challenge || typeof args.markdown !== "string") throw new BrokerError("bad_args", "challenge and markdown required");
     const known = this.q("SELECT 1 FROM events WHERE challenge=? LIMIT 1", challenge);
     if (!known) throw new BrokerError("bad_ref", "unknown challenge");
+    const challengeTail = this.q<{ s: number }>("SELECT COALESCE(MAX(seq),0) AS s FROM events WHERE challenge=?", challenge)!.s;
+    const historyDone = Number(this.d.store.getMeta(`history_done:${challenge}`) ?? 0);
+    if (historyDone < challengeTail) throw new BrokerError("history_incomplete", `read the full history before writing: call redcell_history(challenge="${challenge}") through its final page first`);
     const verified = !!this.q("SELECT 1 FROM findings WHERE challenge=? AND state='verified' LIMIT 1", challenge);
+    const verifiedIds = new Set(this.all<{ id: number }>("SELECT id FROM findings WHERE challenge=? AND state='verified'", challenge).map((f) => f.id));
+    const verifiedByValidator = this.d.store.events().some((e) => {
+      if (e.kind !== "validation" || e.role === "human") return false;
+      try { const b = JSON.parse(e.body); return b.result === "pass" && verifiedIds.has(Number(b.finding_id)); } catch { return false; }
+    });
     const rows = this.d.store.events().filter((e) => e.challenge === challenge);
     const jsonl = rows.map((e) => JSON.stringify({ seq: e.seq, ts: e.ts, role: e.role, kind: e.kind, body: JSON.parse(e.body) })).join("\n") + "\n";
     if (Buffer.byteLength(args.markdown) > MAX_WRITEUP_BYTES) throw new BrokerError("too_large", `writeup over ${MAX_WRITEUP_BYTES} bytes`);
@@ -235,10 +273,13 @@ export class Broker {
     });
     if (issues.length) throw new BrokerError("bad_writeup", "fix these and resubmit: " + issues.join("; "));
     try {
-      const r = writeWriteup({ ctfDir: this.d.config.ctfDir, event: this.d.config.event, challenge, markdown: args.markdown, secrets: this.d.config.secrets, verified, now: new Date(this.now()), eventsJsonl: jsonl, appendices: buildAppendices(this.d.store, this.d.config, challenge) });
-      this.d.store.tx(() => this.emit(BROKER, challenge, "state_change", { what: "writeup_written", detail: r.path }));
+      const r = writeWriteup({ ctfDir: this.d.config.ctfDir, event: this.d.config.event, challenge, markdown: args.markdown, secrets: this.d.config.secrets, verified, verifiedByValidator, now: new Date(this.now()), eventsJsonl: jsonl, appendices: buildAppendices(this.d.store, this.d.config, challenge) });
+      this.d.store.tx(() => {
+        this.emit(BROKER, challenge, "state_change", { what: "writeup_written", detail: r.path });
+        this.d.store.setMeta(`history_done:${challenge}`, String(this.d.store.lastSeq()));
+      });
       this.d.recall?.reindex();
-      return { ...r, verified, status: "auto-draft" };
+      return { ...r, verified, verified_by_validator: verifiedByValidator, status: "auto-draft" };
     } catch (e: any) {
       if (e instanceof WriteupError) throw new BrokerError(e.code, e.message);
       throw e;
@@ -552,6 +593,8 @@ export class Broker {
         this.run("INSERT INTO task_evidence(task_id,artifact) VALUES(?,?)", task.task_id, hash);
         this.run("DELETE FROM request_counts WHERE task_id=?", task.task_id); // new evidence resets the repeat counter
       }
+      const rl = /\b429\b|slow down|rate[ -]?limit/i.exec(output);
+      if (rl) this.emit(BROKER, task.challenge, "state_change", { what: "rate_limit_observed", detail: output.slice(Math.max(0, rl.index - 60), rl.index + 120).replace(/\s+/g, " ") });
       const shown = this.d.artifacts.getRedacted(hash);
       return { attempt_seq: seq, artifact: hash, exit, new_evidence: fresh, output: shown.text, truncated: shown.truncated };
     });
@@ -652,8 +695,14 @@ export class Broker {
       this.d.store.tx(() => this.emit(BROKER, "none", "state_change", { what: "captain_down", detail: "no captain message for " + this.d.config.captainSilenceMs + " ms" }));
       this.push(["specialist-1", "specialist-2", "scribe"], "captain_down", "The captain has been silent; no new assignments or approvals. Finish current work; the team halts when leases end.");
       this.d.notifier.notify("redcell: captain down", "No new assignments or approvals; the team halts when active leases end.");
+      this.escalatedApprovals = false;
     }
     if (this.captainDown) {
+      const pending = (this.q<{ n: number }>("SELECT COUNT(*) AS n FROM approvals WHERE state='requested'"))!.n;
+      if (pending > 0 && !this.escalatedApprovals) {
+        this.escalatedApprovals = true;
+        this.d.notifier.notify("redcell approval escalation", `${pending} pending approval request(s) while captain is down; decide via the admin channel`);
+      }
       const active = (this.q<{ n: number }>("SELECT COUNT(*) AS n FROM leases WHERE state='active'"))!.n;
       if (active === 0) this.halt("captain down and no active leases");
     }
@@ -668,22 +717,26 @@ export class Broker {
 
   // ---------- out-of-band kill ----------
   async adminKill(by = "operator"): Promise<{ stopped: string[]; failed: string[] }> {
+    const alreadyKilled = this.d.store.getMeta("killed") === "1";
     this.push("all", "kill", "redcell KILLED by the operator. Stop immediately.");
-    this.d.store.tx(() => {
-      this.d.store.setMeta("halted", "1");
-      this.d.store.setMeta("killed", "1");
-      this.d.store.setMeta("revoked", "1");
-      this.tokens.clear();
-      this.d.store.setMeta("token_hashes", "{}");
-    });
+    if (!alreadyKilled) {
+      this.d.store.tx(() => {
+        this.d.store.setMeta("halted", "1");
+        this.d.store.setMeta("killed", "1");
+        this.d.store.setMeta("revoked", "1");
+        this.tokens.clear();
+        this.d.store.setMeta("token_hashes", "{}");
+      });
+    }
     let result = { stopped: [] as string[], failed: [] as string[] };
     try { result = await this.d.executor.killAll(); } catch (e: any) { result.failed.push(String(e?.message ?? e)); }
-    this.d.store.tx(() => this.emit(BROKER, "none", "kill", { by, detail: result }));
+    if (!alreadyKilled) this.d.store.tx(() => this.emit(BROKER, "none", "kill", { by, detail: result }));
     return result;
   }
 
   adminStatus() {
     return {
+      run_id: this.runId,
       halted: this.isHalted(), killed: this.d.store.getMeta("killed") === "1", captain_down: this.captainDown,
       last_seq: this.d.store.lastSeq(),
       tasks: this.all("SELECT task_id, challenge, state, attempts, trips, assignee FROM tasks"),

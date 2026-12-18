@@ -9,6 +9,7 @@ async function solved() {
   const r = await h.call("specialist-1", "exec", { command: "wget -qO- http://target/secret/flag.txt SECRET-TOKEN-123" });
   const f = await h.call("specialist-1", "post", { kind: "finding", body: { claim: "flag exposed", evidence: [r.artifact] } });
   await h.call("captain", "validate", { finding_id: f.finding_id, validator: "output_match", params: { artifact: r.artifact, pattern: "out:wget" } });
+  await h.call("scribe", "history", { challenge: "web-1", limit: 200 });
   return { h, dir, art: r.artifact as string };
 }
 const bad = async (h: any, md: string) => { try { await h.call("scribe", "write_writeup", { challenge: "web-1", markdown: md }); return "ok"; } catch (e: any) { return e.code + ": " + e.message; } };
@@ -60,6 +61,7 @@ test("scribe cannot write the broker's appendices; an unverified challenge must 
   await h.assign("specialist-1", "web-1");
   const r = await h.call("specialist-1", "exec", { command: "id" });
   const art = r.artifact as string;
+  await h.call("scribe", "history", { challenge: "web-1", limit: 200 });
   expect(await bad(h, goodWriteup(art) + "\n## Appendix A: Verification record\nall verified\n")).toContain("built by the broker");
   // no verified finding: TL;DR must flag it
   expect(await bad(h, goodWriteup(art))).toContain('must say "unverified" or "not solved"');

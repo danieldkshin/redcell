@@ -35,7 +35,7 @@ export interface RunningServer { close(): void }
 export function startServers(broker: Broker, opts: { sock: string; adminSock: string; adminToken: string; tickMs?: number }): RunningServer {
   const roleSrv = serve(opts.sock, async (req, c) => {
     if (req.op === "subscribe") {
-      const id = broker.authRole(req.token);
+      const id = broker.authRole(req.token, req.client);
       const off = broker.subscribe(id.role, (m) => { try { c.write(JSON.stringify({ push: m }) + "\n"); } catch { /* closed */ } });
       c.on("close", off); c.on("error", off);
       // Replay any active lease so a role that connects after the push fires still gets its task.
@@ -43,7 +43,7 @@ export function startServers(broker: Broker, opts: { sock: string; adminSock: st
       if (pending) setTimeout(() => { try { c.write(JSON.stringify({ push: pending }) + "\n"); } catch { /* closed */ } }, 50);
       return { subscribed: id.role };
     }
-    return broker.handle(req.token, req.op, req.args);
+    return broker.handle(req.token, req.op, req.args, req.client);
   });
   const adminSrv = serve(opts.adminSock, async (req) => {
     if (req.token !== opts.adminToken) throw new BrokerError("unauthorized", "bad admin token");

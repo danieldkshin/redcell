@@ -10,6 +10,7 @@ import { defaultConfig, mergeConfig } from "../../src/config";
 import { DockerExecutor } from "../../src/docker";
 import { canonical, sha256 } from "../../src/hash";
 import { request, startServers } from "../../src/server";
+import { clientAttestation } from "../../src/attest";
 import { Store } from "../../src/store";
 import { containerName, dockerAvailable, dockerExec, dockerOut, dummyUp, sandboxDown, sandboxUp } from "../../src/sandbox";
 
@@ -40,7 +41,7 @@ sandboxUp(EVENT, ["specialist-1", "specialist-2"]);
 const { decoyIp } = dummyUp(EVENT);
 await Bun.sleep(1500);
 
-const rpc = (role: string, op: string, args: any = {}) => request(sock, { id: 1, token: tokens[role], op, args }, 120_000);
+const rpc = (role: string, op: string, args: any = {}) => request(sock, { id: 1, token: tokens[role], op, args, client: clientAttestation(role, broker.runId) }, 120_000);
 const ok = async (role: string, op: string, args: any = {}) => { const r = await rpc(role, op, args); if (!r.ok) throw new Error(`${op}: ${r.error.code} ${r.error.message}`); return r.result; };
 const code = async (role: string, op: string, args: any = {}) => { const r = await rpc(role, op, args); return r.ok ? "ok" : r.error.code; };
 
@@ -126,7 +127,7 @@ const run1 = await ok("specialist-1", "exec", { command: "wget -qO- http://targe
 // ---- kill (last: it destroys the run) ----
 {
   const t2 = (await ok("captain", "post", { kind: "task", body: { goal: "long job", assignee: "specialist-2", challenge: "toy-web-2" } })).task_id;
-  const long = request(sock, { id: 5, token: tokens["specialist-2"], op: "exec", args: { command: "sleep 120", targets: [] } }, 120_000).catch(() => null);
+  const long = request(sock, { id: 5, token: tokens["specialist-2"], op: "exec", args: { command: "sleep 120", targets: [] }, client: clientAttestation("specialist-2", broker.runId) }, 120_000).catch(() => null);
   await Bun.sleep(800);
   const t0 = Date.now();
   // async spawn: the broker runs in this process, so a blocking spawn would deadlock the kill request

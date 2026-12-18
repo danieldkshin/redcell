@@ -40,6 +40,7 @@ const port = parsed.port ? Number(parsed.port) : (parsed.protocol === "https:" ?
 const params = Object.fromEntries(parsed.searchParams.entries());
 const username = params.username ?? "";
 const id = params.id ?? "";
+const urlSecrets = [...new Set([params.tokens, params.dna].filter((v): v is string => typeof v === "string" && v.length >= 4))];
 const autoDesc = description ??
   `Challenge: ${challenge}\n` +
   `URL: ${rawUrl}\n` +
@@ -63,7 +64,7 @@ const cfg = {
   allowlist: [{ host, port }],
   taskDescription: autoDesc,
   submissionAccept: existing.submissionAccept ?? "",
-  secrets: existing.secrets ?? [],
+  secrets: [...new Set([...(existing.secrets ?? []), ...urlSecrets])],
 };
 
 fs.writeFileSync(cfgFile, JSON.stringify(cfg, null, 2), { mode: 0o600 });

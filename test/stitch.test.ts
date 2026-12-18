@@ -15,6 +15,7 @@ async function twoChallenges() {
       await h.call("captain", "validate", { finding_id: f.finding_id, validator: "output_match", params: { artifact: r.artifact, pattern: "out:echo" } });
     }
     await h.call("specialist-1", "complete_task", {});
+    await h.call("scribe", "history", { challenge: ch, limit: 200 });
     await h.call("scribe", "write_writeup", { challenge: ch, markdown: goodWriteup(r.artifact, solved ? {} : { tldr: "Not solved: only unverified leads were found." }) });
   }
   return { h, dir, out };

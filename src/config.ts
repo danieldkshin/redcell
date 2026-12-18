@@ -1,4 +1,8 @@
 // Defaults come from the accepted spec (2026-12-17-redcell-details-spec section A + B).
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+
 export interface Config {
   event: string;
   roles: { role: string; model: string }[];
@@ -21,6 +25,10 @@ export interface Config {
   ctfDir: string; // the only vault folder the system writes (writeups) and indexes (recall)
   submissionAccept: string; // literal the event's answer-check response contains on success (set at event start)
   taskDescription?: string; // optional free-text brief shown to the captain in its first checkpoint
+  runId?: string; // active run identity (also in launch.json and broker meta)
+  briefVersion?: number; // operator brief version for this run
+  briefRunId?: string; // run id the current taskDescription belongs to
+  briefHistory?: { run_id: string; text: string; archived_at: number }[]; // previous briefs, historical only
 }
 
 export const DEFAULT_ROLES = [
@@ -29,6 +37,16 @@ export const DEFAULT_ROLES = [
   { role: "specialist-2", model: "unset" },
   { role: "scribe", model: "unset" },
 ];
+
+/** Vault folder: explicit env wins, then the Mac vault path, then a local ~/BrainLab/44-ctf if it exists. */
+function defaultCtfDir(): string {
+  if (process.env.REDCELL_CTF_DIR) return process.env.REDCELL_CTF_DIR;
+  const mac = "/Users/I513072/Documents/BrainLab/44-ctf";
+  if (fs.existsSync(mac)) return mac;
+  const local = path.join(os.homedir(), "BrainLab", "44-ctf");
+  if (fs.existsSync(local)) return local;
+  return mac;
+}
 
 export function defaultConfig(event: string): Config {
   return {
@@ -50,12 +68,27 @@ export function defaultConfig(event: string): Config {
     allowlist: [],
     secrets: [],
     chapterPath: new URL("../docs/orchestration-chapter.md", import.meta.url).pathname,
-    ctfDir: process.env.REDCELL_CTF_DIR ?? "/Users/I513072/Documents/BrainLab/44-ctf",
+    ctfDir: defaultCtfDir(),
     submissionAccept: "",
     taskDescription: "",
+    runId: undefined,
+    briefVersion: 1,
+    briefRunId: undefined,
+    briefHistory: [],
   };
 }
 
+/** Minimum runtime secret hygiene: never let player tokens/dna from brief URLs sit unredacted. */
+export function extractUrlSecrets(text: string): string[] {
+  const out: string[] = [];
+  for (const m of text.matchAll(/\b(?:tokens|dna)=([A-Za-z0-9._~%-]{4,})/g)) out.push(m[1]);
+  for (const m of text.matchAll(/[?&](?:tokens|dna)=([A-Za-z0-9._~%-]{4,})/g)) out.push(m[1]);
+  return [...new Set(out)];
+}
+
 export function mergeConfig(base: Config, over: Partial<Config>): Config {
-  return { ...base, ...over, approver: { ...base.approver, ...(over.approver ?? {}) } };
+  const merged = { ...base, ...over, approver: { ...base.approver, ...(over.approver ?? {}) } };
+  const auto = extractUrlSecrets(merged.taskDescription ?? "");
+  merged.secrets = [...new Set([...(merged.secrets ?? []), ...auto])];
+  return merged;
 }
