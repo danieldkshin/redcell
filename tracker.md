@@ -57,3 +57,7 @@ Design decisions and execution history: BrainLab `99-ai/to-review/2026-12-15-bra
 
 - Reviewed "Harness Adapters — Train Your Model to Your Harness" (HF) and "DeepSeek Is About To Crack Recursive Self-Improvement" (BetterWay). Notes recorded in vault `2026-12-18-redcell-improvements.md`.
 - Implications: current model eval is saturated (100% baseline on dev+heldout); next eval iteration needs qualified/harder tasks + fixture oracle/floor/determinism validation and efficiency-aware scoring; keep Meta-Harness loop human-gated with frozen core/oracle; AI proposer loop is a candidate next milestone; LoRA harness adapters only relevant if self-hosting open models or evaluating across multiple models.
+
+## 2026-12-18 12:40 MST: team review of video ideas
+
+- Captain polled specialist-1, specialist-2, scribe on Harness Adapters + DeepSeek RSI video ideas. Consensus: A (qualified/harder eval suite + oracle/floor/determinism validation) useful now top priority; B (correctness-gated efficiency scoring) useful now secondary; C (AI proposer loop) defer until suite has headroom and guarded diff loop; D (LoRA harness adapters) defer RL infra, adopt cheap 2-model transfer check later; E (DeepSeek/RSI) narrow parallel-tool + model-version telemetry only; reject vendor RSI claims/DeepSeek-only playbooks. Pre-run scorer-trust blockers already fixed in `982e22b`. Notes added to vault improvements doc.
