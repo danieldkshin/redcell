@@ -191,7 +191,16 @@ export class Broker {
 
   private checkpoint(id: Identity, args: { challenge?: string }) {
     if (args.challenge && roleClass(id.role) === "specialist") this.leaseFor(id); // specialists only see their own challenge
-    return { text: buildCheckpoint(this.d.store, id.role, this.now(), { challenge: roleClass(id.role) === "specialist" ? undefined : args.challenge, taskDescription: roleClass(id.role) === "captain" ? (this.d.config.taskDescription ?? "") : undefined }) };
+    const hasProxy = Array.isArray(this.d.config.allowlist) && this.d.config.allowlist.length > 0;
+    const allowlistHosts = hasProxy
+      ? (this.d.config.allowlist as any[]).map((x: any) => typeof x === "string" ? x : `${x.host}:${x.port}`)
+      : [];
+    return { text: buildCheckpoint(this.d.store, id.role, this.now(), {
+      challenge: roleClass(id.role) === "specialist" ? undefined : args.challenge,
+      taskDescription: this.d.config.taskDescription ?? "",
+      hasProxy,
+      allowlist: allowlistHosts,
+    }) };
   }
 
   private history(id: Identity, args: { challenge?: string; from_seq?: number; limit?: number }) {

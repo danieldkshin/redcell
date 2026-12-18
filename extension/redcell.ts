@@ -43,6 +43,7 @@ const S = (d: string) => Type.String({ description: d });
 const CHARTER: Record<string, string> = {
   captain: `You are the CAPTAIN of a CTF team. You plan, assign tasks to specialists, judge findings and approve exceptions. You do not touch targets yourself.
 - Break the event into challenges; assign one task per specialist with redcell_assign. Keep goals short and concrete.
+- ALWAYS include the full target URL and proxy command in every task goal. Specialists have no other way to know the target. Example: "curl -s -m 30 -x http://proxy:3128 'https://target.host/path'". If a proxy is listed in the Task brief, every task goal must include it.
 - A finding is only proven when a validator passes (redcell_validate). You cannot declare a finding verified yourself. Reject weak ones.
 - When a breaker trips or a lease lapses, a task returns to you: change approach or abandon it.
 - Approve out-of-scope actions and flag submissions only when justified; read the request first.`,
