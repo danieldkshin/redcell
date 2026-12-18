@@ -14,10 +14,12 @@ function sections(md: string): { sections: Section[]; fenceIssues: string[] } {
   const fenceIssues: string[] = [];
   let cur: Section | null = null;
   let inFence = false;
+  let lineNo = 0;
   for (const line of md.split("\n")) {
+    lineNo++;
     const fence = /^\s*```(.*)$/.exec(line);
     if (fence) {
-      if (!inFence && fence[1].trim() === "") fenceIssues.push("a code block has no language tag (use ```text, ```bash, ```python ...)");
+      if (!inFence && fence[1].trim() === "") fenceIssues.push(`a code block has no language tag (body line ${lineNo}: change \`\`\` to \`\`\`text, \`\`\`bash, \`\`\`python ...)`);
       inFence = !inFence;
     }
     const h = !inFence && /^## (.+?)\s*$/.exec(line);
@@ -58,7 +60,12 @@ export function lintWriteup(markdown: string, ctx: LintCtx): string[] {
     if (!ctx.hasVerified && !/\b(unverified|not solved|unsolved)\b/i.test(tldr)) issues.push('no finding on this challenge is validator-verified: the TL;DR must say "unverified" or "not solved"');
   }
 
-  if (/\b(TODO|TBD|PLACEHOLDER|lorem ipsum)\b/i.test(body) || /(^|\s)\{[A-Z][A-Za-z]+ [A-Za-z ]{1,30}\}/.test(body)) issues.push("leftover placeholder text (TODO / TBD / {Template field})");
+  const ph = /\b(TODO|TBD|PLACEHOLDER|lorem ipsum)\b/i.exec(body) ?? /(^|\s)(\{[A-Z][A-Za-z]+ [A-Za-z ]{1,30}\})/.exec(body);
+  if (ph) {
+    const matched = (ph[2] ?? ph[1] ?? ph[0]).trim();
+    const at = body.slice(0, ph.index).split("\n").length;
+    issues.push(`leftover placeholder text: found ${JSON.stringify(matched)} in body line ${at} (remove TODO / TBD / {Template field})`);
+  }
 
   const cites = [...body.matchAll(/\[artifact:([0-9a-f]{8,64})\]/g)].map((m) => m[1]);
   for (const c of new Set(cites)) if (ctx.resolveArtifact(c) !== 1) issues.push(`citation [artifact:${c}] does not match exactly one artifact of this challenge`);

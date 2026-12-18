@@ -24,7 +24,11 @@ export function lintSummary(md: string, challengeSlugs: Set<string>, verifiedSlu
   if (/\b(TODO|TBD|PLACEHOLDER|lorem ipsum)\b/i.test(body)) issues.push("leftover placeholder text");
   if (/appendix/i.test(body)) issues.push("do not write appendices; the stitcher builds them");
   const noTokens = (parts["Overview"] ?? "").replace(/\[challenge:[^\]]*\]/g, "");
-  if (/\d/.test(noTokens)) issues.push("Overview must not state numbers or counts (the results table is built from the broker's records); describe in words");
+  const digit = /\d+/.exec(noTokens);
+  if (digit) {
+    const near = noTokens.slice(Math.max(0, digit.index - 25), digit.index + digit[0].length + 25).replace(/\s+/g, " ").trim();
+    issues.push(`Overview must not state numbers or counts (found "${digit[0]}" near "${near}"; the results table is built from the broker's records); describe in words`);
+  }
   const bullets = (parts["Key findings"] ?? "").split("\n").filter((l) => /^\s*[-*] /.test(l));
   if (bullets.length === 0) issues.push("Key findings needs at least one bullet");
   for (const b of bullets) {

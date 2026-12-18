@@ -46,3 +46,9 @@ Design decisions and execution history: BrainLab `99-ai/to-review/2026-12-15-bra
 ## 2026-12-18 11:35 MST: held-out model eval baseline
 
 - Ran held-out task `encoding-mock` once on frozen `openrouter/deepseek/deepseek-v4.1-flash-1214` (harness `9c2f526e64ccf2c7`, baseline v2): 7/7 checks, pass 1.0, 96s wall, actual OpenRouter cost **$0.006782** (captain $0.0012/6 turns, specialist-1 $0.0023/13, scribe $0.0033/10). Scorecard `/tmp/redcell-model-eval-heldout-baseline.json`. Held-out baseline locked; do not rerun until a candidate harness improves dev results.
+
+## 2026-12-18 12:05 MST: harness candidate #1 promoted
+
+- Candidate #1 (mutable only: `extension/redcell.ts` scribe charter/tool docs; `src/report.ts` line/snippet lint diagnostics; `src/stitch.ts` offending-digit diagnostic) promoted at harness `e815d4362d7e7b2d`.
+- Verification: `bun test` 65/65, tsc clean, gate 10/10, deterministic eval 39/39. Model dev: 14/14 pass, cost $0.018104 vs baseline $0.026373 (-31%), scribe $0.0095/18 turns vs $0.0166; heldout: 7/7 pass, cost $0.005029 vs baseline $0.006782 (-26%); both `--compare --fail-on-regression` exit 0. Baseline manifest regenerated to record promoted harness/mutable version.
+- Next candidate idea: refine `src/report.ts` placeholder lint to avoid false-positive on HTML `placeholder=` attributes observed during candidate #1.
