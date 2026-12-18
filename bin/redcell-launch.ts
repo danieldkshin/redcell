@@ -98,11 +98,13 @@ function panes(): Record<string, string> {
   if (!dry && !fs.existsSync(path.join(runDir, "launch.json"))) {
     if (!cur.event) cur.event = event;
     if (!cur.challenge) cur.challenge = challenge;
+    if (process.env.REDCELL_CTF_DIR && !cur.ctfDir) cur.ctfDir = process.env.REDCELL_CTF_DIR;
     cur.roles = Object.entries(MODELS).map(([role, model]) => ({ role, model }));
     fs.writeFileSync(cfgFile, JSON.stringify(cur, null, 2), { mode: 0o600 });
   }
 }
-const brokerCmd = `cd ${q(repo)} && REDCELL_HOME=${q(home)} bun bin/redcell-broker.ts ${runName}`;
+const ctfDir = process.env.REDCELL_CTF_DIR;
+const brokerCmd = `cd ${q(repo)} && REDCELL_HOME=${q(home)}${ctfDir ? ` REDCELL_CTF_DIR=${q(ctfDir)}` : ""} bun bin/redcell-broker.ts ${runName}`;
 const feedCmd = `cd ${q(repo)} && REDCELL_HOME=${q(home)} bun bin/redcell-tail.ts ${runName}`;
 const operatorCmd = [
   `cd ${q(repo)}`,
