@@ -1,6 +1,6 @@
 {
   "schema_version": 3,
-  "harness_version": "70006bc36a742a3db267ccc584f8dbb5e184ca006cd96e9c9b95d6d5fa1775c1",
+  "harness_version": "83924d13d4411c2fb6744db05ae728383e97d80b04c8be5b7a2e8050b1527cf9",
   "mutable_version": "ff53625c0bf81a668c958236a0e336c9f39aa29269b94088d2f37f1fbde704fe",
   "frozen": {
     "bin/redcell-bounce.ts": "12b39fd52eeae0228684349b39288937e43f7e28008fa754ddbed834a86cd35e",
@@ -10,7 +10,7 @@
     "bin/redcell-human.ts": "ea90c02dcfa58bb825505d27272bb8a6cb53684aa6c0d1958fab9281f23abc04",
     "bin/redcell-init.ts": "0e9f059cd99873075398cd2edb8a6d8951de36f09f94ccb1ca162f1322664c45",
     "bin/redcell-kill.ts": "0fdd3a6989af282ba3f6a4a701589d5ad39ab768656ab7475b1e1440b87aa638",
-    "bin/redcell-launch.ts": "372182ab373a12e0ce46fa584ad95dbe09f9b11a540a1e44ec340579ed53fc2b",
+    "bin/redcell-launch.ts": "5e2eeb6940148f8c8ef6d6c19605ea542e7fe821c9eb3acbd5a08c29a4b11f3e",
     "bin/redcell-model-eval.ts": "80f983f368cedc02a80aad0315ed0d87767e58e89b9a3e7742e0d5c0f2587e26",
     "bin/redcell-proxy.ts": "6d96d257ccefac8f2df83f665febbd7449cf99812ada9037df863b730b27f5c7",
     "bin/redcell-recover.ts": "6eb46a60f0333e369ad90f2f3c991174dde53e0ad1fe04dd9574232aa8fc70a9",

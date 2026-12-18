@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 // Start the broker and the four Pi roles in the Herdr "Redcell" workspace panes.
-// Usage: bun bin/redcell-launch.ts <event> <challenge> [--dry-run] [--workspace Redcell]
+// Usage: bun bin/redcell-launch.ts <event> <challenge> [--dry-run] [--workspace Redcell] [--keep-operator]
 // Each challenge gets a fresh isolated run dir: ~/.redcell/<event>-<challenge>/
 // Broker-managed role sessions are fresh and run-scoped under the run dir; standing
 // operator-managed team sessions live in ~/Documents/redcell/sessions/<role>/.
@@ -18,11 +18,12 @@ import { harnessVersion } from "../src/harness";
 const args = process.argv.slice(2);
 const positional = args.filter((a) => !a.startsWith("--"));
 const dry = args.includes("--dry-run");
+const keepOperator = args.includes("--keep-operator") || process.env.REDCELL_KEEP_OPERATOR === "1";
 const wsName = args.includes("--workspace") ? args[args.indexOf("--workspace") + 1] : "Redcell";
 const event = positional[0];
 const challenge = positional[1];
-if (!event || !/^[a-z0-9][a-z0-9-]{1,100}$/.test(event)) { console.error("usage: redcell-launch <event> <challenge> [--dry-run] [--workspace Redcell]"); process.exit(2); }
-if (!challenge || !/^[a-z0-9][a-z0-9-]{1,60}$/.test(challenge)) { console.error("usage: redcell-launch <event> <challenge> [--dry-run] [--workspace Redcell]"); process.exit(2); }
+if (!event || !/^[a-z0-9][a-z0-9-]{1,100}$/.test(event)) { console.error("usage: redcell-launch <event> <challenge> [--dry-run] [--workspace Redcell] [--keep-operator]"); process.exit(2); }
+if (!challenge || !/^[a-z0-9][a-z0-9-]{1,60}$/.test(challenge)) { console.error("usage: redcell-launch <event> <challenge> [--dry-run] [--workspace Redcell] [--keep-operator]"); process.exit(2); }
 
 const runName = `${event}-${challenge}`;
 const repo = path.join(import.meta.dir, "..");
@@ -186,7 +187,8 @@ if (dry) {
 }
 
 const p = panes();
-for (const need of ["broker-log", "control", "operator", ...Object.keys(MODELS)]) if (!p[need]) throw new Error(`Herdr pane "${need}" not found in ${wsName}`);
+const neededPanes = ["broker-log", "control", ...Object.keys(MODELS), ...(keepOperator ? [] : ["operator"])];
+for (const need of neededPanes) if (!p[need]) throw new Error(`Herdr pane "${need}" not found in ${wsName}`);
 const run = (label: string, cmd: string) => { execFileSync("herdr", ["pane", "run", p[label], cmd]); };
 // Kill stale redcell Pi processes belonging to run work dirs; standing operator-managed team
 // sessions (repo cwd) are intentionally left untouched.
@@ -238,7 +240,7 @@ if (!fs.existsSync(sock)) throw new Error("broker did not come up; check the bro
 }
 
 run("control", feedCmd);
-run("operator", operatorCmd);
+if (!keepOperator) run("operator", operatorCmd);
 for (const r of Object.keys(MODELS)) run(r, roleCommand(r));
 console.log(`launched ${event}/${challenge} (run ${runId}). Kill: bun ${path.join(repo, "bin", "redcell-kill.ts")} ${runName}`);
 console.log(`operator:  bun ${path.join(repo, "bin", "redcell-human.ts")} ${runName} status|approve|reject|promote`);

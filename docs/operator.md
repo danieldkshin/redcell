@@ -87,6 +87,8 @@ Save both full responses (-i) as artifacts. Post finding with both hashes.
 ```bash
 redcell-launch <event> <challenge-slug>
 ```
+When launching from an operator pane that must stay alive (for example the standing operator session in the `Redcell` workspace), pass `--keep-operator` (or set `REDCELL_KEEP_OPERATOR=1`): the broker, control tail, and four role sessions start in their panes, while the operator pane is left untouched. `redcell-launch` expects the role/broker/control panes to be available shell panes; exit idle standing Pi panes first if they are occupying those slots.
+
 If a previous run was killed or left a stale crash lock, the dir is archived to `_versions/<timestamp>` and config is preserved; the new run gets a fresh run id and tokens. The captain gets a nudge 1 second after session start and self-starts. Broker-managed roles use fresh run-scoped sessions under the run dir; standing team sessions in `sessions/<role>/` are not mixed into runs. See section 0 for the manual team-session resume procedure.
 
 ### Meta-Harness evaluation (before promoting harness changes)
