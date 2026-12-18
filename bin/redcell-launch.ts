@@ -106,17 +106,39 @@ function panes(): Record<string, string> {
 const ctfDir = process.env.REDCELL_CTF_DIR;
 const brokerCmd = `cd ${q(repo)} && REDCELL_HOME=${q(home)}${ctfDir ? ` REDCELL_CTF_DIR=${q(ctfDir)}` : ""} bun bin/redcell-broker.ts ${runName}`;
 const feedCmd = `cd ${q(repo)} && REDCELL_HOME=${q(home)} bun bin/redcell-tail.ts ${runName}`;
-const operatorCmd = [
-  `cd ${q(repo)}`,
-  `export REDCELL_HOME=${q(home)}`,
-  `echo '== operator =='`,
-  `echo 'status:   bun bin/redcell-human.ts ${runName} status'`,
-  `echo 'approve:  bun bin/redcell-human.ts ${runName} approve <seq> [reason]'`,
-  `echo 'reject:   bun bin/redcell-human.ts ${runName} reject <seq> [reason]'`,
-  `echo 'promote:  bun bin/redcell-human.ts ${runName} promote <finding-id> <reason>'`,
-  `echo 'kill:     bun bin/redcell-kill.ts ${runName}'`,
-  `bash`,
-].join(" && ");
+const operatorModel = process.env.REDCELL_MODEL_OPERATOR ?? process.env.REDCELL_MODEL_CAPTAIN ?? "strata/local";
+const operatorPiDir = path.join(runDir, "pi", "operator");
+fs.mkdirSync(operatorPiDir, { recursive: true, mode: 0o700 });
+// Copy models.json so the operator session has access to the same providers as the roles.
+{
+  const models = path.join(os.homedir(), ".pi", "agent", "models.json");
+  if (fs.existsSync(models)) fs.copyFileSync(models, path.join(operatorPiDir, "models.json"));
+}
+// Copy settings.json so the operator session inherits the custom statusbar.
+{
+  const settings = path.join(os.homedir(), ".pi", "agent", "settings.json");
+  if (fs.existsSync(settings)) fs.copyFileSync(settings, path.join(operatorPiDir, "settings.json"));
+}
+const operatorBrief = [
+  `You are the OPERATOR supervising a redcell CTF run.`,
+  `Run: ${runName}  |  Repo: ${repo}  |  Run dir: ${runDir}`,
+  ``,
+  `Your tools: bash (full access — no sandbox). Use them to monitor and steer.`,
+  ``,
+  `Key commands:`,
+  `  bun ${repo}/bin/redcell-human.ts ${runName} status`,
+  `  bun ${repo}/bin/redcell-human.ts ${runName} approve <seq> [reason]`,
+  `  bun ${repo}/bin/redcell-human.ts ${runName} reject <seq> [reason]`,
+  `  bun ${repo}/bin/redcell-human.ts ${runName} promote <finding-id> <reason>`,
+  `  bun ${repo}/bin/redcell-kill.ts ${runName}`,
+  ``,
+  `Event log: ${path.join(runDir, "events.jsonl")}`,
+  `Artifacts: ${path.join(runDir, "artifacts", "raw")}`,
+  `Operator guide: ${path.join(repo, "docs", "operator.md")} — read it for diagnostics and intervention patterns.`,
+  ``,
+  `Wait for instructions. When asked to check on the run, read the last 20 events and status, then summarise briefly.`,
+].join("\n");
+const operatorCmd = `PI_CODING_AGENT_DIR=${q(operatorPiDir)} REDCELL_HOME=${q(home)} pi --model ${q(operatorModel)} --no-session -e ${q(path.join(repo, "docs", "operator.md"))} --initial-prompt ${q(operatorBrief)}`;
 
 if (dry) {
   console.log("DRY RUN (nothing started)\n");
