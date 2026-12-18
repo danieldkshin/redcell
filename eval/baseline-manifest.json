@@ -1,7 +1,7 @@
 {
   "schema_version": 3,
-  "harness_version": "0799afdb804aa1c49ebbfeb6d5a91809ed06adc0038d4583910cb817cd27515c",
-  "mutable_version": "4e4e690e5266a28a051fa5b8a475e42a8b578e4fe6f8da64e0b1127d03d4ace3",
+  "harness_version": "99cd6620ce0f0b314fa3dfc9e79ac5ab4b78dfed8538d4d8234d0ea71ea28fb5",
+  "mutable_version": "abbf2959972e8e2321fef14bae9852658659beedf1a57605c2dbf8ca094c07d2",
   "frozen": {
     "bin/redcell-bounce.ts": "12b39fd52eeae0228684349b39288937e43f7e28008fa754ddbed834a86cd35e",
     "bin/redcell-broker.ts": "2e0453dace209060035bc50da0494b99a894195682594635da09ee54471b1de6",
