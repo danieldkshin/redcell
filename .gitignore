@@ -4,3 +4,4 @@ node_modules/
 .env.*
 tokens/
 *.sock
+.DS_Store
