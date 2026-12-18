@@ -4,6 +4,35 @@ The operator is the human (or model) supervising a redcell run. The roles — ca
 
 ---
 
+## 0. Team sessions (persistent)
+
+The redcell team is a set of long-lived Pi sessions — `captain`, `specialist-1`, `specialist-2`, `scribe`, and `operator` — used across all redcell activities going forward. Keep them named, resumable, and intact; they are the team's accumulated memory.
+
+- **Launch directory:** always the repo root, `~/Documents/redcell`. Do not launch team sessions from a per-run `~/.redcell/.../work/<role>` directory.
+- **Session storage:** each role's session data lives in `~/Documents/redcell/sessions/<role>/` (for example `sessions/captain/`, `sessions/specialist-1/`, `sessions/specialist-2/`, `sessions/scribe/`, `sessions/operator/`). `sessions/` is gitignored.
+- **Pi needs `--session-dir` explicitly:** cwd alone does not put sessions in `redcell/sessions/`. Without `--session-dir` Pi stores them under `~/.pi/agent/sessions/--home-buingmon-Documents-redcell--/`. Always pass `--session-dir ~/Documents/redcell/sessions/<role>` and `--name <role>`.
+- **Use the default Pi agent config for team sessions:** do not point them at a throwaway `PI_CODING_AGENT_DIR` or `--agent-dir` such as `~/.redcell/idle/pi`. (`redcell-launch` deliberately uses throwaway agent dirs for its broker-managed role processes; that is separate from these operator-managed team sessions.)
+- **Resuming:**
+
+  ```bash
+  cd ~/Documents/redcell
+  pi --model openrouter/deepseek/deepseek-v4.1-flash-1214 \
+    --session-dir ~/Documents/redcell/sessions/<role> \
+    -c \
+    --name <role>
+  ```
+
+  `-c` continues the most recent session in that role's directory **for the current cwd**. Launch from `~/Documents/redcell` so it picks the repo-root team session and not an older per-run session whose stored cwd was a `work/<role>` directory. To choose a specific session or to be immune to cwd filtering, pass `--session <id>` instead of `-c`.
+- **Naming:** set the Pi session display name with `--name <role>`, and use the matching Herdr agent name and pane label (`captain`, `specialist-1`, `specialist-2`, `scribe`). The operator pane is the `operator` session.
+- **Herdr `Redcell` workspace layout:**
+  - Left column: `captain` (top), `scribe` (bottom)
+  - Middle column: `specialist-1` (top), `operator` (bottom)
+  - Right column: `specialist-2` (top), `control` (middle), `broker-log` (bottom)
+
+`redcell-launch` points its broker role processes at the same `sessions/<role>/` directories, so keep those folders as the canonical session store. Older per-run sessions remain there too; prefer `--session <id>` when you need to avoid ambiguity.
+
+---
+
 ## 1. Starting a challenge
 
 ### Get the challenge URL
@@ -56,7 +85,7 @@ Save both full responses (-i) as artifacts. Post finding with both hashes.
 ```bash
 redcell-launch <event> <challenge-slug>
 ```
-If a previous run was killed, the dir is auto-cleaned and config is preserved. The captain gets a nudge 1 second after session start and self-starts.
+If a previous run was killed, the dir is auto-cleaned and config is preserved. The captain gets a nudge 1 second after session start and self-starts. Launcher role processes use the same `~/Documents/redcell/sessions/<role>/` session directories as the standing team sessions; see section 0 for the manual resume procedure and cwd caveat.
 
 ---
 
