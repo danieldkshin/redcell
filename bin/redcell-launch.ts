@@ -106,7 +106,7 @@ function panes(): Record<string, string> {
 const ctfDir = process.env.REDCELL_CTF_DIR;
 const brokerCmd = `cd ${q(repo)} && REDCELL_HOME=${q(home)}${ctfDir ? ` REDCELL_CTF_DIR=${q(ctfDir)}` : ""} bun bin/redcell-broker.ts ${runName}`;
 const feedCmd = `cd ${q(repo)} && REDCELL_HOME=${q(home)} bun bin/redcell-tail.ts ${runName}`;
-const operatorModel = process.env.REDCELL_MODEL_OPERATOR ?? process.env.REDCELL_MODEL_CAPTAIN ?? "strata/local";
+const operatorModel = process.env.REDCELL_MODEL_OPERATOR ?? process.env.REDCELL_MODEL_CAPTAIN ?? "openrouter/deepseek/deepseek-v4.1-flash-1214";
 const operatorPiDir = path.join(runDir, "pi", "operator");
 fs.mkdirSync(operatorPiDir, { recursive: true, mode: 0o700 });
 // Copy models.json so the operator session has access to the same providers as the roles.
@@ -119,7 +119,7 @@ fs.mkdirSync(operatorPiDir, { recursive: true, mode: 0o700 });
   const settings = path.join(os.homedir(), ".pi", "agent", "settings.json");
   if (fs.existsSync(settings)) fs.copyFileSync(settings, path.join(operatorPiDir, "settings.json"));
 }
-const operatorBrief = [
+const operatorBriefLines = [
   `You are the OPERATOR supervising a redcell CTF run.`,
   `Run: ${runName}  |  Repo: ${repo}  |  Run dir: ${runDir}`,
   ``,
@@ -137,8 +137,12 @@ const operatorBrief = [
   `Operator guide: ${path.join(repo, "docs", "operator.md")} — read it for diagnostics and intervention patterns.`,
   ``,
   `Wait for instructions. When asked to check on the run, read the last 20 events and status, then summarise briefly.`,
-].join("\n");
-const operatorCmd = `PI_CODING_AGENT_DIR=${q(operatorPiDir)} REDCELL_HOME=${q(home)} pi --model ${q(operatorModel)} --no-session --system-prompt ${q(operatorBrief)} -e ${q(path.join(repo, "docs", "operator.md"))}`;
+];
+// Write the brief to a file so --append-system-prompt can read it without shell quoting issues.
+const operatorBriefFile = path.join(operatorPiDir, "operator-brief.md");
+fs.writeFileSync(operatorBriefFile, operatorBriefLines.join("\n"), { mode: 0o600 });
+const operatorCmd = `PI_CODING_AGENT_DIR=${q(operatorPiDir)} REDCELL_HOME=${q(home)} pi --model ${q(operatorModel)} --no-session --append-system-prompt ${q(operatorBriefFile)} -e ${q(path.join(repo, "docs", "operator.md"))}`;
+
 
 if (dry) {
   console.log("DRY RUN (nothing started)\n");
