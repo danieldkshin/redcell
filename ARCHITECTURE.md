@@ -75,9 +75,10 @@ State machines: task `leased -> done | abandoned`, lapse/breaker `leased -> open
 
 ## Meta-Harness evaluation (harness optimization)
 
-- `src/harness.ts`: frozen/mutable surface manifest; `harness_version` hashes mutable harness files; `verifyFrozenCore()` fails closed if frozen authority/oracle files change. LaunchRecord, checkpoint, report and broker meta carry `harness_version`.
-- `eval/tasks.ts` + `eval/grader.ts`: frozen deterministic local eval suite (5 scripted tasks: web-finding, rate-limit-recovery, loop-guard, approval-flow, provenance) running against the real in-process broker with no network/models; scorecard aggregates pass rates and process metrics (requests, errors, breakers, uncertain, duplicate requests, artifacts).
-- `bin/redcell-eval.ts` (`bun run eval`): runs trials, writes `~/.redcell/evals/<ts>_<version>.json`, supports `--json` and `--compare`; exits nonzero on task failure. `docs/harness-eval.md` documents the operator-driven promotion loop and frozen-core rules.
+- `src/harness.ts`: classifies all files under `src/`, `bin/`, `eval/`, `extension/`, `test/` plus package/bun.lock/chapter; explicit mutable allowlist only, everything else frozen by default, missing/unclassified fail closed. Manifest carries `harness_version` (frozen+mutable), `mutable_version`, full frozen map and git commit/dirty. Launch records store these + `harness_frozen`; `verifyLaunchRecord` checks cfg/record version + frozen map; broker rejects mismatched harness meta; fresh broker start persists runId/harnessVersion to config.
+- `eval/baseline.ts` + `eval/baseline-manifest.json`: operator-owned trusted baseline (frozen hashes, task digest, check inventory); `redcell-eval` verifies baseline and refuses dirty baseline unless explicit `--allow-dirty-frozen`; `--write-baseline` updates deliberately.
+- `eval/tasks.ts` + `eval/grader.ts`: frozen deterministic local eval suite (8 scripted tasks: web-finding, rate-limit-recovery, loop-guard, approval-flow, provenance, attestation-refusal, history-guard, secret-redaction) against the real in-process broker; frozen internal eval config (not mutable config), random per-trial run id, fixed check inventory, metrics separating errors/policy denials/exceptions and process signals.
+- `bin/redcell-eval.ts` (`bun run eval`): default 1 trial, baseline enforcement, schema/frozen/git/task-digest in scorecard, `--json`, `--compare` (rejects incompatible manifests/trials/tasks/checks, `--fail-on-regression`); docs/harness-eval.md defines promotion criteria and scopes deterministic eval as regression smoke only (zero signal for prompts/extension).
 
 ## M4: sandbox and the hard gate
 

@@ -7,7 +7,7 @@ import { defaultConfig, mergeConfig } from "../src/config";
 import { readLaunchRecord, verifyLaunchRecord, writeLaunchRecord } from "../src/launch";
 import { acquireRunLock, readRunLock } from "../src/lock";
 import { resolveLatestRunDir, inspectRun } from "../src/session-audit";
-import { goodWriteup, harness } from "./helpers";
+import { goodWriteup, harness, seedLaunchRepo } from "./helpers";
 
 test("fail-closed attestation: valid token without pinned extension manifest is refused", async () => {
   const h = harness();
@@ -150,18 +150,19 @@ test("URL tokens/dna are auto-added to config secrets for runtime redaction", ()
 test("launch record carries run id, roles and extension pin; changed extension is refused", () => {
   const dir = fs.mkdtempSync("/tmp/rc-launch-");
   const repo = path.join(dir, "repo");
-  const src = path.join(repo, "src");
-  fs.mkdirSync(src, { recursive: true });
-  fs.mkdirSync(path.join(repo, "extension"), { recursive: true });
-  for (const f of ["validators.ts", "validator-worker.ts", "kinds.ts"]) fs.copyFileSync(path.join(import.meta.dir, "..", "src", f), path.join(src, f));
-  fs.writeFileSync(path.join(repo, "extension", "redcell.ts"), "export default function(){}");
+  const { src } = seedLaunchRepo(repo);
   const cfg = { ...defaultConfig("x"), runId: "run-xyz" };
   writeLaunchRecord(dir, src, cfg, 1, "run-xyz");
-  expect(readLaunchRecord(dir)?.run_id).toBe("run-xyz");
-  expect(readLaunchRecord(dir)?.roles.length).toBe(4);
-  verifyLaunchRecord(dir, src, cfg);
+  const rec = readLaunchRecord(dir)!;
+  expect(rec.run_id).toBe("run-xyz");
+  expect(rec.roles.length).toBe(4);
+  expect(rec.harness_version).toBeTruthy();
+  expect(rec.harness_frozen["src/validators.ts"]).toBeTruthy();
+  const cfg2 = { ...cfg, harnessVersion: rec.harness_version };
+  writeLaunchRecord(dir, src, cfg2, 1, "run-xyz");
+  verifyLaunchRecord(dir, src, cfg2);
   fs.appendFileSync(path.join(repo, "extension", "redcell.ts"), "\n// changed");
-  expect(() => verifyLaunchRecord(dir, src, cfg)).toThrow(/extension\/redcell.ts changed/);
+  expect(() => verifyLaunchRecord(dir, src, cfg2)).toThrow(/extension\/redcell.ts changed/);
   fs.rmSync(dir, { recursive: true });
 });
 

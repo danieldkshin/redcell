@@ -5,7 +5,7 @@ import * as path from "node:path";
 import { startServers, request } from "../src/server";
 import { defaultConfig } from "../src/config";
 import { verifyLaunchRecord, writeLaunchRecord } from "../src/launch";
-import { harness } from "./helpers";
+import { harness, seedLaunchRepo } from "./helpers";
 import { clientAttestation } from "../src/attest";
 
 test("socket round trip with per-role tokens; admin socket needs the operator token", async () => {
@@ -46,13 +46,12 @@ test("kill file stops the team even when the admin socket is unreachable", async
 
 test("launch record pins validators and config; a changed validator is refused", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rc-"));
-  const src = path.join(dir, "src");
-  fs.mkdirSync(src);
-  for (const f of ["validators.ts", "validator-worker.ts", "kinds.ts"]) fs.copyFileSync(path.join(import.meta.dir, "..", "src", f), path.join(src, f));
-  const cfg = defaultConfig("x");
-  writeLaunchRecord(dir, src, cfg, 1);
-  verifyLaunchRecord(dir, src, cfg);
-  expect(() => verifyLaunchRecord(dir, src, { ...cfg, allowlist: ["evil"] })).toThrow(/config changed/);
+  const { src } = seedLaunchRepo(path.join(dir, "repo"));
+  fs.mkdirSync(dir, { recursive: true });
+  const cfgManifest = defaultConfig("x");
+  writeLaunchRecord(dir, src, cfgManifest, 1);
+  verifyLaunchRecord(dir, src, cfgManifest);
+  expect(() => verifyLaunchRecord(dir, src, { ...cfgManifest, allowlist: ["evil"] })).toThrow(/config changed/);
   fs.appendFileSync(path.join(src, "validators.ts"), "\n// tampered");
-  expect(() => verifyLaunchRecord(dir, src, cfg)).toThrow(/validators.ts changed/);
+  expect(() => verifyLaunchRecord(dir, src, cfgManifest)).toThrow(/validators.ts changed/);
 });

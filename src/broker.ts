@@ -52,8 +52,10 @@ export class Broker {
     if (savedRun && d.runId && savedRun !== d.runId) throw new BrokerError("run_mismatch", `broker run id ${d.runId} does not match existing run ${savedRun}`);
     this.runId = d.runId ?? savedRun ?? randomUUID();
     if (!savedRun) d.store.setMeta("run_id", this.runId);
-    this.harnessVersion = d.harnessVersion ?? d.store.getMeta("harness_version") ?? undefined;
-    if (this.harnessVersion && !d.store.getMeta("harness_version")) d.store.setMeta("harness_version", this.harnessVersion);
+    const savedHarness = d.store.getMeta("harness_version");
+    if (savedHarness && d.harnessVersion && savedHarness !== d.harnessVersion) throw new BrokerError("harness_mismatch", `broker harness version ${d.harnessVersion} does not match existing run ${savedHarness}`);
+    this.harnessVersion = d.harnessVersion ?? savedHarness ?? d.config.harnessVersion;
+    if (this.harnessVersion && !savedHarness) d.store.setMeta("harness_version", this.harnessVersion);
     this.startedAt = Number(d.store.getMeta("started_at") ?? this.now());
     if (!d.store.getMeta("started_at")) d.store.setMeta("started_at", String(this.startedAt));
     this.captainLastSeen = this.now();

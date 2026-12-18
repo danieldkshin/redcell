@@ -6,6 +6,7 @@ import { Broker } from "../src/broker";
 import { defaultConfig, mergeConfig, type Config } from "../src/config";
 import { sha256 } from "../src/hash";
 import { clientAttestation } from "../src/attest";
+import { MUTABLE_FILES } from "../src/harness";
 import { Store } from "../src/store";
 import type { ExecResult, Executor, Notifier, Submitter } from "../src/types";
 
@@ -38,6 +39,19 @@ export function harness(over: Partial<Config> = {}, submitter?: Submitter) {
   /** captain assigns a task to specialist-1; returns task_id */
   const assign = async (assignee = "specialist-1", challenge = "c1") => (await call("captain", "post", { kind: "task", body: { goal: "g", assignee, challenge } })).task_id as string;
   return { dir, clock, config, store, artifacts, executor, notifier, broker, tokens, client, call, code, assign, sha256 };
+}
+
+/** Create a minimal repo tree with all classified files so launch records/manifests can be tested. */
+export function seedLaunchRepo(root: string): { src: string } {
+  const put = (rel: string, data: string) => { const f = path.join(root, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, data); };
+  for (const rel of MUTABLE_FILES) put(rel, `// stub ${rel}\n`);
+  for (const rel of ["package.json", "bun.lock", "docs/orchestration-chapter.md"]) put(rel, `// stub ${rel}\n`);
+  for (const rel of ["src/validators.ts", "src/validator-worker.ts", "src/kinds.ts"]) {
+    fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
+    fs.copyFileSync(path.join(import.meta.dir, "..", "src", path.basename(rel)), path.join(root, rel));
+  }
+  put("extension/redcell.ts", "export default function() {}\n");
+  return { src: path.join(root, "src") };
 }
 
 /** A writeup body that satisfies the spec. `art` is an artifact hash for the challenge. */

@@ -58,7 +58,8 @@ const repoRoot = path.join(import.meta.dir, "..");
 const harnessManifest = computeHarnessManifest(repoRoot);
 if (fresh) {
   cfg.runId = runId;
-  cfg.harnessVersion = cfg.harnessVersion ?? harnessManifest.version;
+  cfg.harnessVersion = harnessManifest.version;
+  fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, 2), { mode: 0o600 });
 }
 const store = new Store(path.join(runDir, "redcell.db"), Date.now, path.join(runDir, "events.jsonl"));
 const artifacts = new ArtifactStore(path.join(runDir, "artifacts"), store, () => cfg.secrets, cfg.artifactCapBytes);

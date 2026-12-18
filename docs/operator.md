@@ -90,8 +90,9 @@ If a previous run was killed or left a stale crash lock, the dir is archived to 
 ### Meta-Harness evaluation (before promoting harness changes)
 - `bun run eval --trials N` runs the deterministic local eval suite (`eval/tasks.ts`) through the real broker/harness; scorecards write to `~/.redcell/evals/`.
 - `bun run eval --compare a.json b.json` compares candidate vs baseline per task and metric.
-- Harness versions are hashed over mutable harness files (`src/harness.ts`); frozen security/oracle files must stay unchanged. Launch records/checkpoints/reports record `harness_version`.
-- Full loop, frozen/mutable file lists and promotion rules: `docs/harness-eval.md`.
+- Harness versions are hashed over frozen+mutable surfaces (`src/harness.ts`); everything except the explicit mutable allowlist is frozen and `eval/baseline-manifest.json` is the operator-owned trust anchor. Launch records/checkpoints/reports record `harness_version`, frozen map and git provenance.
+- `bun run eval --write-baseline` deliberately updates the baseline; promotion requires matched frozen/task inventory, green `bun test` + `bun run gate`, no eval/regression, and operator approval. The deterministic suite is regression smoke only (zero signal on prompts/extension).
+- Full loop, frozen/mutable rules, baseline and promotion criteria: `docs/harness-eval.md`.
 
 ### P0 hardening behavior (operator checklist)
 - **Fail closed:** the broker refuses role ops without a valid token + run id + the pinned extension/tool-manifest handshake (`src/attest.ts`); a plain Pi session cannot act as a role. The extension verifies the handshake on `session_start`.

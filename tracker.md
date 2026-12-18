@@ -29,3 +29,8 @@ Design decisions and execution history: BrainLab `99-ai/to-review/2026-12-15-bra
 - Added Meta-Harness manifest (`src/harness.ts`), deterministic local eval suite (`eval/tasks.ts`, `eval/grader.ts`, 5 frozen tasks), CLI (`bin/redcell-eval.ts`, `bun run eval`), tests (`test/harness-eval.test.ts`) and docs (`docs/harness-eval.md`).
 - Wired `harness_version` into launch records, configs, broker meta/status, checkpoint header and report run record/frontmatter.
 - Frozen security/oracle files cannot be changed by candidate harnesses; promotion requires tests + gate + multi-trial eval comparison + operator approval. Eval CLI not run yet (awaiting operator go-ahead).
+
+## 2026-12-18 10:55 MST: eval blockers fixed after team audit
+
+- Team audit blockers addressed: frozen-by-default manifest over all `src/bin/eval/extension/test` files + package/bun.lock/chapter (missing/unclassified fail closed); operator-owned `eval/baseline-manifest.json` trust anchor; `redcell-eval` enforces baseline/frozen/task/check inventory and rejects dirty baseline unless explicit `--allow-dirty-frozen`; frozen internal grader config + randomized trial run ids; 8 eval tasks with fixed check inventories and stronger assertions; metrics split errors/policy_denials/exceptions; compatible comparison + regressions; provenance wiring (launch record frozen map/git, broker rejects mismatched harnessVersion, fresh broker persists config runId/harnessVersion).
+- Docs updated (`docs/harness-eval.md`, `docs/operator.md`, `ARCHITECTURE.md`). `bun test` (60 tests) clean; `tsc` clean; `bun run gate` 10/10. Eval CLI still not run (awaiting operator go-ahead).

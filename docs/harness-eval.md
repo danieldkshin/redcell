@@ -3,36 +3,41 @@
 Inspired by Hugging Face's "Don't Train the Model, Evolve the Harness" / Meta-Harness loop: keep the model frozen and improve the harness around it (charters, tool descriptions, checkpoint/report UX, defaults, review gates).
 
 ## Frozen core vs mutable harness
-- **Frozen security/oracle files** (`FROZEN_FILES` in `src/harness.ts`): broker authority, validators, kinds, attestation, lock, server/store/artifacts, launch record, hash, harness manifest, `eval/grader.ts`, `eval/tasks.ts`, `test/gate/gate.ts`. A candidate harness must never modify these.
-- **Mutable harness files** (`MUTABLE_FILES`): `extension/redcell.ts`, `src/checkpoint.ts`, `src/report.ts`, `src/stitch.ts`, `src/writeup.ts`, `src/config.ts`, `bin/redcell-launch.ts`.
-- `computeHarnessManifest()` hashes both surfaces; `version` is the hash of the mutable surface. `verifyFrozenCore()` fails closed if a frozen file changed relative to a recorded manifest.
-- Launch records carry `harness_version`; checkpoints, reports and broker meta include it for provenance.
+- `classifyFiles()` enumerates all files under `src/`, `bin/`, `eval/`, `extension/`, `test/` plus `package.json`, `bun.lock`, `docs/orchestration-chapter.md`.
+- **Mutable allowlist only** (`MUTABLE_FILES`): `extension/redcell.ts`, `src/checkpoint.ts`, `src/report.ts`, `src/stitch.ts`, `src/writeup.ts`, `src/config.ts`. Everything else is frozen by default, including broker/authority/validators/kinds/attestation/lock/launch/`bin/redcell-launch.ts`/`bin/redcell-eval.ts`/eval oracle/all tests. New files are frozen unless explicitly allowlisted; missing files fail closed.
+- `computeHarnessManifest()` returns `harness_version` (over frozen+mutable), `mutable_version`, full `frozen` map, and git commit/dirty info.
+- **Trusted baseline:** `eval/baseline-manifest.json` (operator-owned, committed) pins frozen hashes, task digest and check inventory. `redcell-eval` verifies the current tree against it and refuses to run if frozen files, eval tasks/checks or baseline file are dirty; `--write-baseline` regenerates it deliberately. `--allow-dirty-frozen` is an explicit local-only smoke escape hatch and marks the scorecard non-promotion-grade.
+- Launch records store `harness_version`, `harness_mutable_version`, full `harness_frozen` map and git info; `verifyLaunchRecord` checks cfg version, record version and frozen map. Broker rejects supplied `harnessVersion` differing from DB meta; fresh direct broker starts persist `runId`/`harnessVersion` into config before writing the launch record.
+- `eval/grader.ts` uses a frozen internal eval config (not mutable `src/config.ts`) and a randomized run id per trial.
 
 ## Local deterministic eval suite
-`eval/tasks.ts` defines 5 frozen, network-free, no-model scripted tasks against the real in-process broker:
-1. `web-finding` — assign -> exec -> finding -> validate -> complete -> writeup/replay/report.
-2. `rate-limit-recovery` — 429 surfaced in checkpoint; recovery does not false-trip breaker.
-3. `loop-guard` — repeated identical request trips breaker; task returns to captain / can be abandoned.
-4. `approval-flow` — out-of-scope action blocked, approved once, consumed; replay rejected.
-5. `provenance` — human-promoted finding labelled human-promoted in checkpoint/writeup/report.
+`eval/tasks.ts` defines 8 frozen, network-free, no-model scripted tasks against the real in-process broker:
+1. `web-finding` — assign -> exec -> finding -> validate -> complete -> writeup/replay/report (verifies replay file).
+2. `rate-limit-recovery` — 429 artifact captured, checkpoint surfaces backoff state, no false breaker trip.
+3. `loop-guard` — repeated request trips breaker, lease frozen/task returned, captain abandons.
+4. `approval-flow` — out-of-scope blocked, approved once, consumed, replay blocked.
+5. `provenance` — human-promoted labelled in checkpoint/writeup/appendix/report.
+6. `attestation-refusal` — missing/wrong-run/wrong-tool manifests refused, matching accepted.
+7. `history-guard` — writeup refused until history paged to completion.
+8. `secret-redaction` — secrets scrubbed from redacted artifact and writeup, raw retained for validators.
 
-`eval/grader.ts` runs each task over N trials, scores checks, and aggregates deterministic metrics: requests, tool errors, events, breakers, uncertain actions, duplicate-request count, artifacts.
+Each task declares a fixed `checkNames` inventory; missing/duplicate/extra checks fail the trial instead of shrinking totals. Grader aggregates deterministic metrics: requests, errors, policy_denials, exceptions, events, breakers, uncertain, duplicate_requests, artifacts, validator_nonpasses, human_interventions, plus per-check failure details.
 
 ## Commands
 ```bash
-bun run eval --trials 2 --out /tmp/harness-a.json
-bun run eval --trials 2 --out /tmp/harness-b.json
-bun run eval --compare /tmp/harness-a.json /tmp/harness-b.json
+bun run eval --write-baseline                     # deliberate operator baseline update
+bun run eval --trials 1 --out /tmp/harness-a.json # deterministic suite default is 1 trial
+bun run eval --compare /tmp/harness-a.json /tmp/harness-b.json --fail-on-regression
 bun run eval --json
 ```
-Default output goes to `~/.redcell/evals/<timestamp>_<version>.json`. The CLI exits non-zero if any eval task fails.
+Default output goes to `~/.redcell/evals/<timestamp>_<version>.json`. `--trials` must be a positive integer; deterministic no-model tasks add no information across trials, so multi-trial/statistics are reserved for future model-backed evals. `--compare` rejects mismatched schema/frozen manifest/trials/task/check sets (exit 2) and `--fail-on-regression` exits 1 on pass-rate or error/breaker/uncertain/duplicate regressions.
 
 ## Promotion workflow (operator-driven)
-1. Record baseline scorecard for the current harness.
-2. Propose a scoped change to mutable harness files only in a git worktree/branch.
-3. Run `bun test`, `bun run gate`, and `bun run eval --trials N`.
-4. Compare candidate vs baseline with `--compare`; promote only on meaningful improvement across trials and green security/unit/gate checks.
-5. Record the promoted `harness_version`, keep prior scorecards, and roll back by reverting mutable files if needed.
-6. Human operator approval is required before promotion; never edit frozen files or the eval oracle to game a score.
+1. Release baseline scorecard + baseline manifest for the current frozen core.
+2. Propose a scoped change to **mutable harness files only** in a git worktree/branch.
+3. Run `bun test`, `bun run gate`, and `bun run eval --trials 1`.
+4. Compare baseline vs candidate with `--compare --fail-on-regression`; reject mismatched frozen/task inventories or any regression.
+5. Promote only if: frozen core and eval task/check inventory match baseline; `bun test` and `bun run gate` green; eval pass rate does not decrease and no error/breaker/uncertain/duplicate metric regresses; baseline scorecard retained; operator approval recorded.
+6. Never edit frozen files, baseline, or eval oracle to game a score.
 
-Future model-backed evals can reuse the same task contract and scorecard while keeping `eval/tasks.ts` / `eval/grader.ts` frozen.
+**Scope caveat:** this no-model deterministic suite is a regression smoke/safety harness and gives **zero signal** on `extension/redcell.ts` charters/tool docs/launch UX. Do not use it to promote prompt/extension changes until model-backed eval tasks are added.

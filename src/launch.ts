@@ -17,6 +17,9 @@ export interface LaunchRecord {
   allowlist_sha256: string;
   roles: { role: string; model: string }[];
   harness_version: string;
+  harness_mutable_version: string;
+  harness_frozen: Record<string, string>;
+  git: { commit: string | null; dirty: boolean | null };
 }
 
 function pinnedHashes(srcDir: string): Record<string, string> {
@@ -38,13 +41,17 @@ export function readLaunchRecord(runDir: string): LaunchRecord | null {
 
 /** Written once at launch. Validator code, the kind schema, extension, roles and config are hash-pinned here. */
 export function writeLaunchRecord(runDir: string, srcDir: string, cfg: Config, startedAt: number, runId?: string): LaunchRecord {
+  const manifest = computeHarnessManifest(path.join(srcDir, ".."));
   const rec: LaunchRecord = {
     run_id: runId ?? cfg.runId ?? randomUUID(),
     started_at: startedAt, event: cfg.event, config_sha256: sha256(canonical(cfg)),
     pinned: pinnedHashes(srcDir), extension_sha256: extensionHash(srcDir),
     allowlist_sha256: sha256(canonical([...cfg.allowlist].sort())),
     roles: [...cfg.roles].map((r) => ({ role: r.role, model: r.model })),
-    harness_version: cfg.harnessVersion ?? computeHarnessManifest(path.join(srcDir, "..")).version,
+    harness_version: cfg.harnessVersion ?? manifest.version,
+    harness_mutable_version: manifest.mutable_version,
+    harness_frozen: manifest.frozen,
+    git: manifest.git,
   };
   fs.writeFileSync(path.join(runDir, "launch.json"), JSON.stringify(rec, null, 2), { mode: 0o600 });
   return rec;
@@ -58,8 +65,13 @@ export function verifyLaunchRecord(runDir: string, srcDir: string, cfg: Config):
   const ext = extensionHash(srcDir);
   if (rec.extension_sha256 && ext !== rec.extension_sha256) throw new Error("launch record mismatch: extension/redcell.ts changed since launch");
   if (sha256(canonical(cfg)) !== rec.config_sha256) throw new Error("launch record mismatch: config changed since launch");
-  if (rec.harness_version) {
-    const current = computeHarnessManifest(path.join(srcDir, "..")).version;
-    if (rec.harness_version !== current) throw new Error("launch record mismatch: harness version changed since launch");
+  if (cfg.harnessVersion && rec.harness_version && cfg.harnessVersion !== rec.harness_version) throw new Error("launch record mismatch: cfg harnessVersion differs from launch record");
+  const current = computeHarnessManifest(path.join(srcDir, ".."));
+  if (rec.harness_version && rec.harness_version !== current.version) throw new Error("launch record mismatch: harness version changed since launch");
+  if (rec.harness_frozen) {
+    const keys = new Set([...Object.keys(rec.harness_frozen), ...Object.keys(current.frozen)]);
+    for (const f of keys) {
+      if (rec.harness_frozen[f] !== current.frozen[f]) throw new Error(`launch record mismatch: frozen harness changed: ${f}`);
+    }
   }
 }

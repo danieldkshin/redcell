@@ -1,0 +1,116 @@
+{
+  "schema_version": 1,
+  "harness_version": "50bb47b78982e69cd14690c2e8eae1ffc3984102dec2b3322e064e706b48a3dd",
+  "mutable_version": "7a0faf69db6f8ad02f34bebbdbcf2d5d11376085ef5ff2e49999aeb0097fe25d",
+  "frozen": {
+    "bin/redcell-bounce.ts": "12b39fd52eeae0228684349b39288937e43f7e28008fa754ddbed834a86cd35e",
+    "bin/redcell-broker.ts": "2e0453dace209060035bc50da0494b99a894195682594635da09ee54471b1de6",
+    "bin/redcell-eval.ts": "ad72afc9d93dcc08544f345b70615deb03b750d43c8b72c5ab27825f856b2eec",
+    "bin/redcell-human.ts": "ea90c02dcfa58bb825505d27272bb8a6cb53684aa6c0d1958fab9281f23abc04",
+    "bin/redcell-init.ts": "732eff6bd12cdfcff6b6e2f79f9ad51eff14d320c13e9fc49e699f5483742d72",
+    "bin/redcell-kill.ts": "0fdd3a6989af282ba3f6a4a701589d5ad39ab768656ab7475b1e1440b87aa638",
+    "bin/redcell-launch.ts": "372182ab373a12e0ce46fa584ad95dbe09f9b11a540a1e44ec340579ed53fc2b",
+    "bin/redcell-proxy.ts": "6d96d257ccefac8f2df83f665febbd7449cf99812ada9037df863b730b27f5c7",
+    "bin/redcell-recover.ts": "6eb46a60f0333e369ad90f2f3c991174dde53e0ad1fe04dd9574232aa8fc70a9",
+    "bin/redcell-report.ts": "c481cd1ba2563443bb24478dcd0cfb55f5d9c4a8f0bdb4ccf0e455b7e5a2ad06",
+    "bin/redcell-sandbox.ts": "b1f46f2c3b5bb280f0691f6a39c8fe3fe6c663ddda9638ad211dd44e5f4a001c",
+    "bin/redcell-status.ts": "3c7530f96d42fde18c51a768027e2850fb019b41ebc929d8ddab68a68b1bc8d7",
+    "bin/redcell-tail.ts": "75c006241ec6d86cf5ad166415dee9e5adbda1e749da7f60a795261df66f681f",
+    "bun.lock": "fcc69698aadc6e72b1c58da5ab2ba2caed070fd35b2a6659c5a57c57ffed09f6",
+    "docs/orchestration-chapter.md": "723246b2eaf56581ff60fa1b78860eb58c9fa034ebd25d68c49136924b867c55",
+    "eval/baseline.ts": "6b4e3c245569708a5ec0ff30a245e2872dc536e1c1ba475abdb46ab351911524",
+    "eval/grader.ts": "b31c66e4d3967427795a6fbc7f87b3d159276af22b9f946254b40505010a1bc4",
+    "eval/tasks.ts": "3150c706651a70c677027098d561e379edb042d0742927082c04277744e916b3",
+    "package.json": "1fb9cbc87148461975c9f3cacd4c7be3965bd5aa186d9d391064718e193eea3d",
+    "src/artifacts.ts": "7be1d2add52a828928601ddc9645d3cc6681b5f94d6b65ce97e11f20104e4e1b",
+    "src/attest.ts": "1c5db500868052d887fbeeee74d75212951cc8d2e385fd084f64491932a82dda",
+    "src/broker.ts": "e184c375c37a0fc4b64b437c20d98f203d863ac3f67c0ea513157eba1543fbda",
+    "src/docker.ts": "da59ffc7b8e543850c1a4d79d44268f1909075d31b0b0e896c864b87a71ca7b7",
+    "src/harness.ts": "f6acb0dd30d2a8c0aa0a22c11d4e893fe3d403b5bd21a9e9e26bcb4943db666a",
+    "src/hash.ts": "fc0517e49aff5523033f3679b5ff2ddbc408daa7d31a6fe0293d51264593fac6",
+    "src/kinds.ts": "c3cfca690528c5b36ac292f263277fa76d6decdd1ec187caa34da793ca45da8f",
+    "src/launch.ts": "c1e05ae4c473cbe16c0b43abdfbd0b861da973fb3f9330d440305035bda32241",
+    "src/lock.ts": "a2cefdee7d8133071cfffafc925c196c1d73a16a9cc7a3675704b217818a7335",
+    "src/proxy.ts": "3b0c06e3f5edefd5b873ce9c7c4d4d9ff7edac6059d97d61e05ab8c207d87741",
+    "src/recall.ts": "655ab3f22a88ab10f384d872a66e0852a431633603ad808337a261235613a833",
+    "src/sandbox.ts": "0d0ec33a0fa4ce602376a1944993f70114952abafb263873ffb1a625167118f4",
+    "src/server.ts": "985a52d1b333294a59b19955791ef58e5b7e3ff666c57cec70706c5ced2d6263",
+    "src/session-audit.ts": "6a7bdeef1f5130c513e82d8b26f6729bd8eebcc6ecb3a0372aab20b27a9b3ff6",
+    "src/store.ts": "4a76e413f9b329adf940c5fb1cac9c2643f1a53682bb6c4acd9001cb045eba22",
+    "src/types.ts": "fc816bb7428000cb490fd6e7f2fe19a1be07b823f61a2342e5fa29208ca61441",
+    "src/validator-worker.ts": "9fd3ed2af835727a381f7bf69ab7c710d100373af80db328ee268a80164580c3",
+    "src/validators.ts": "585a0f4c814caa9b3c12a0f8284de6d2de0354bbd2bf2ec4f8e4c561890a6b34",
+    "test/broker.test.ts": "1007711e7bd43145da55cb6e8ac312fda77c63277ed2ae3fc284c77faf79203b",
+    "test/checkpoint.test.ts": "5aaf79f894ad70dfdf1bbfc80107e3a52b17a566f68bf527dde81dd4d99a851c",
+    "test/gate/gate.ts": "291b8b04b30d4b7516d35bad0e6f5a9f26d4a9d78c039fe4e1418e9a5a666166",
+    "test/gate/proxy-fixture.ts": "c0dfd388bd53a8bc14497ac170412ab8203a376b1127158a6d9c4047276399fc",
+    "test/gate/proxy-gate.ts": "3a4dfd8db4e1b14bb17d944a9bdd1a214e8707213776bb10bbe9e2509c80a58d",
+    "test/harness-eval.test.ts": "dbcdec7a2192ce3f7a43c025699b54cf0ff22b498419c6a35930050bb3f9ca42",
+    "test/helpers.ts": "8b1fee18744af053c60d9b9982ae04982ce2a2d217c838794720c9a5d3f8396c",
+    "test/m5.test.ts": "e4aecbb57d1fb7a6b4114571f0c2f013ae76a14601ec22f5c18aeb841206b93e",
+    "test/p0.test.ts": "0897e75d76e3427c5ce7e3ae810f5450d786f569dfec2a5805a0aac3eb3aa506",
+    "test/proxy.test.ts": "4b929cd4ec0f925dd5f96a0ca3c251c26d58009bc27b4f5c05315a0baae51d32",
+    "test/report.test.ts": "584abc69d942e488385f0929173e614878a8cb792da1349c8e44f86414a2a6a2",
+    "test/server.test.ts": "4eb22981c2a5f4840d1e3e12ce4884f2dbfaf525ac7ef986f1c1108d8f2b10b4",
+    "test/stitch.test.ts": "30d0474c0703271d2b8e75a8036b9ac9738457a6eba2407318e13bac71e045b8",
+    "test/store.test.ts": "f27bb91e90b75a8da8d416752316a03022fed1a727afb3918d328d46ef960d23"
+  },
+  "tasks_digest": "01ddcae23a85003ffb83d4def0a590c31ebad27d5fa8d0c810c0f44e253e8936",
+  "check_names": {
+    "web-finding": [
+      "hash chain intact",
+      "replay generated",
+      "report complete",
+      "task completed",
+      "validator passes",
+      "writeup generated"
+    ],
+    "rate-limit-recovery": [
+      "429 artifact captured",
+      "checkpoint shows rate-limit state",
+      "hash chain intact",
+      "no false breaker trip"
+    ],
+    "loop-guard": [
+      "breaker blocks repeat",
+      "breaker event recorded",
+      "hash chain intact",
+      "lease frozen and task returned",
+      "task abandoned by captain"
+    ],
+    "approval-flow": [
+      "approval request recorded",
+      "approved exact request executes",
+      "consumed approval replay blocked",
+      "hash chain intact",
+      "out-of-scope initially blocked"
+    ],
+    "provenance": [
+      "appendix records human validation",
+      "checkpoint marks human provenance",
+      "hash chain intact",
+      "report marks human-promoted",
+      "writeup marks human-promoted"
+    ],
+    "attestation-refusal": [
+      "hash chain intact",
+      "matching manifest accepted",
+      "missing manifest refused",
+      "wrong run id refused",
+      "wrong tool list refused"
+    ],
+    "history-guard": [
+      "final page succeeds",
+      "hash chain intact",
+      "partial page still refused",
+      "writeup before history refused",
+      "writeup generated"
+    ],
+    "secret-redaction": [
+      "artifact raw retained for validators",
+      "artifact redacted copy hides secret",
+      "hash chain intact",
+      "writeup hides secret"
+    ]
+  }
+}
