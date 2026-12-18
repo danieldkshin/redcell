@@ -13,6 +13,43 @@ import { modelTasksDigest, type ModelTaskDef } from "./tasks";
 
 const q = (s: string) => "'" + s.replace(/'/g, "'\\''") + "'";
 const round = (v: number) => Math.round(v * 1000) / 1000;
+
+export interface CompletionPredicate {
+  allTerminal: boolean;
+  reportWritten: boolean;
+  agentsWorking: boolean;
+  lastActivityAt: number;
+  now: number;
+  idleGraceMs: number;
+}
+/** Stop when the report is written, or work is terminal + all agents idle + no session/event activity for the grace period. */
+export function shouldStopForCompletion(s: CompletionPredicate): boolean {
+  if (s.reportWritten) return true;
+  return s.allTerminal && !s.agentsWorking && (s.now - s.lastActivityAt) > s.idleGraceMs;
+}
+
+function latestSessionMtime(runDir: string): number {
+  const root = path.join(runDir, "sessions");
+  let latest = 0;
+  if (!fs.existsSync(root)) return 0;
+  for (const role of fs.readdirSync(root, { withFileTypes: true })) {
+    if (!role.isDirectory()) continue;
+    const dir = path.join(root, role.name);
+    for (const f of fs.readdirSync(dir)) {
+      if (!f.endsWith(".jsonl")) continue;
+      try { latest = Math.max(latest, fs.statSync(path.join(dir, f)).mtimeMs); } catch { /* ignore */ }
+    }
+  }
+  return latest;
+}
+
+function agentsWorking(workspaceId: string, paneIds: string[]): boolean {
+  try {
+    const r = herdrJson(["agent", "list"]);
+    const set = new Set(paneIds);
+    return (r?.result?.agents ?? []).some((a: any) => set.has(a.pane_id) && (a.agent_status === "working" || a.agent_status === "blocked"));
+  } catch { return false; }
+}
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export interface ModelEvalOptions {
@@ -215,8 +252,10 @@ async function runTrial(task: ModelTaskDef, opts: Required<Pick<ModelEvalOptions
     const created = herdrJson(["pane", "list", "--workspace", workspaceId]);
     const panes: Record<string, string> = {};
     for (const p of created?.result?.panes ?? []) if (p.label) panes[p.label] = p.pane_id;
+    const paneIds: string[] = [];
     for (const role of ["captain", "specialist-1", "specialist-2", "scribe"]) {
       if (!panes[role]) throw new Error(`eval workspace missing pane ${role}`);
+      paneIds.push(panes[role]);
       const rc = roleCommand(repo, runDir, runName, runId, role, model);
       execFileSync("herdr", ["pane", "run", panes[role], rc.cmd], { encoding: "utf8" });
     }
@@ -241,8 +280,15 @@ async function runTrial(task: ModelTaskDef, opts: Required<Pick<ModelEvalOptions
         if (e.kind === "task_state" && b.task_id) tasks.set(String(b.task_id), String(b.state));
         if (e.kind === "state_change" && b.what === "report_written") reportWritten = true;
       }
-      if (reportWritten) break;
-      if (tasks.size > 0 && [...tasks.values()].every((s) => s === "done" || s === "abandoned") && Date.now() - lastEventTime > opts.idleGraceMs) break;
+      const allTerminal = tasks.size > 0 && [...tasks.values()].every((s) => s === "done" || s === "abandoned");
+      if (shouldStopForCompletion({
+        allTerminal,
+        reportWritten,
+        agentsWorking: allTerminal ? agentsWorking(workspaceId, paneIds) : false,
+        lastActivityAt: Math.max(lastEventTime, latestSessionMtime(runDir)),
+        now: Date.now(),
+        idleGraceMs: opts.idleGraceMs,
+      })) break;
       if (Date.now() - lastCostCheck > 2000) {
         lastCostCheck = Date.now();
         cost = summarizeRunCost(path.join(runDir, "sessions"));

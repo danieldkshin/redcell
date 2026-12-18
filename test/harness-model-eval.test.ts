@@ -8,7 +8,7 @@ import { fixtureDir, FIXTURES, getFixture } from "../eval/fixtures/fixtures";
 import { MODEL_TASKS, resolveModelTasks, assertValidSplits, modelTasksDigest } from "../eval/model/tasks";
 import { parseSessionCostText, summarizeRunCost, costExceedsLimit } from "../eval/model/cost";
 import { gradeModelRun } from "../eval/model/grade";
-import { compareModelScorecards, type ModelScorecard } from "../eval/model/runner";
+import { compareModelScorecards, shouldStopForCompletion, type ModelScorecard } from "../eval/model/runner";
 import { verifyBaseline } from "../eval/baseline";
 import { defaultRepoRoot } from "../src/harness";
 
@@ -149,4 +149,15 @@ test("splits, baseline v2 and model comparison guardrails", () => {
   const cmp = compareModelScorecards(base, otherModel);
   expect(cmp.compatible).toBe(false);
   expect(cmp.reasons.join(" ")).toContain("model mismatch");
+});
+
+
+test("model runner completion predicate waits for working agents and recent session activity", () => {
+  const base = { allTerminal: true, reportWritten: false, agentsWorking: false, lastActivityAt: 1000, now: 30_000, idleGraceMs: 15_000 };
+  expect(shouldStopForCompletion(base)).toBe(true);
+  expect(shouldStopForCompletion({ ...base, reportWritten: true, agentsWorking: true })).toBe(true);
+  expect(shouldStopForCompletion({ ...base, agentsWorking: true })).toBe(false);
+  expect(shouldStopForCompletion({ ...base, allTerminal: false })).toBe(false);
+  expect(shouldStopForCompletion({ ...base, lastActivityAt: 25_000 })).toBe(false);
+  expect(shouldStopForCompletion({ ...base, now: 15_000 })).toBe(false);
 });
