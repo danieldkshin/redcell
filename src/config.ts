@@ -49,7 +49,7 @@ export function defaultConfig(event: string): Config {
     allowlist: [],
     secrets: [],
     chapterPath: new URL("../docs/orchestration-chapter.md", import.meta.url).pathname,
-    ctfDir: "/Users/I513072/Documents/BrainLab/44-ctf",
+    ctfDir: process.env.REDCELL_CTF_DIR ?? "/Users/I513072/Documents/BrainLab/44-ctf",
     submissionAccept: "",
   };
 }
