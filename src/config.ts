@@ -20,6 +20,7 @@ export interface Config {
   chapterPath: string; // report-level methodology/orchestration chapter text
   ctfDir: string; // the only vault folder the system writes (writeups) and indexes (recall)
   submissionAccept: string; // literal the event's answer-check response contains on success (set at event start)
+  taskDescription?: string; // optional free-text brief shown to the captain in its first checkpoint
 }
 
 export const DEFAULT_ROLES = [
@@ -51,6 +52,7 @@ export function defaultConfig(event: string): Config {
     chapterPath: new URL("../docs/orchestration-chapter.md", import.meta.url).pathname,
     ctfDir: process.env.REDCELL_CTF_DIR ?? "/Users/I513072/Documents/BrainLab/44-ctf",
     submissionAccept: "",
+    taskDescription: "",
   };
 }
 

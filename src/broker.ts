@@ -191,7 +191,7 @@ export class Broker {
 
   private checkpoint(id: Identity, args: { challenge?: string }) {
     if (args.challenge && roleClass(id.role) === "specialist") this.leaseFor(id); // specialists only see their own challenge
-    return { text: buildCheckpoint(this.d.store, id.role, this.now(), { challenge: roleClass(id.role) === "specialist" ? undefined : args.challenge }) };
+    return { text: buildCheckpoint(this.d.store, id.role, this.now(), { challenge: roleClass(id.role) === "specialist" ? undefined : args.challenge, taskDescription: roleClass(id.role) === "captain" ? (this.d.config.taskDescription ?? "") : undefined }) };
   }
 
   private history(id: Identity, args: { challenge?: string; from_seq?: number; limit?: number }) {
