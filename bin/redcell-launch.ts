@@ -42,6 +42,10 @@ function roleCommand(role: string): string {
   // Throwaway Pi home per role: model definitions only (apiKey entries are commands that read the existing token file), no packages, no extensions.
   const models = path.join(os.homedir(), ".pi", "agent", "models.json");
   if (fs.existsSync(models)) fs.copyFileSync(models, path.join(piDir, "models.json"));
+  // Copy statusbar extension so role panes show the same custom footer as the main Pi session.
+  const statusbarSrc = path.join(os.homedir(), ".pi", "agent", "extensions", "statusbar.ts");
+  const statusbarDst = path.join(piDir, "statusbar.ts");
+  if (fs.existsSync(statusbarSrc)) fs.copyFileSync(statusbarSrc, statusbarDst);
   fs.writeFileSync(path.join(piDir, "settings.json"), JSON.stringify({ quietStartup: "header" }));
   fs.writeFileSync(path.join(piDir, "auth.json"), "{}", { mode: 0o600 });
   const env = [
@@ -49,7 +53,8 @@ function roleCommand(role: string): string {
     `REDCELL_TOKEN_FILE=${q(path.join(runDir, "tokens", role))}`, `PI_CODING_AGENT_DIR=${q(piDir)}`,
   ].join(" ");
   const names = role.startsWith("specialist") ? "redcell_*,sandbox_exec" : "redcell_*";
-  return `cd ${q(work)} && ${env} pi -ne -nc -ns -np --no-session --model ${q(MODELS[role])} --tools ${q(names)} -e ${q(path.join(repo, "extension", "redcell.ts"))}`;
+  const statusbarFlag = fs.existsSync(statusbarDst) ? ` -e ${q(statusbarDst)}` : "";
+  return `cd ${q(work)} && ${env} pi -ne -nc -ns -np --no-session --model ${q(MODELS[role])} --tools ${q(names)} -e ${q(path.join(repo, "extension", "redcell.ts"))}${statusbarFlag}`;
 }
 
 const herdr = (a: string[]) => JSON.parse(execFileSync("herdr", a, { encoding: "utf8" }));
@@ -67,13 +72,12 @@ function panes(): Record<string, string> {
   const cfgFile = path.join(runDir, "config.json");
   fs.mkdirSync(runDir, { recursive: true, mode: 0o700 });
 
-  // Auto-clean: if a previous run was killed or halted, wipe the run dir and
-  // keep only config.json so the next launch starts fresh.
+  // Auto-clean: if a previous run was killed, archive it to _versions/<timestamp> and start fresh.
+  // This preserves all history across multiple attempts on the same challenge.
   if (!dry) {
     const eventsFile = path.join(runDir, "events.jsonl");
     const dbFile = path.join(runDir, "redcell.db");
     if (fs.existsSync(eventsFile) || fs.existsSync(dbFile)) {
-      // Check the last event: if it's a kill, wipe and preserve config.
       let wasKilled = false;
       if (fs.existsSync(eventsFile)) {
         const lines = fs.readFileSync(eventsFile, "utf8").trim().split("\n").filter(Boolean);
@@ -83,10 +87,16 @@ function panes(): Record<string, string> {
       }
       if (wasKilled) {
         const savedConfig = fs.existsSync(cfgFile) ? fs.readFileSync(cfgFile, "utf8") : null;
-        fs.rmSync(runDir, { recursive: true, force: true });
-        fs.mkdirSync(runDir, { recursive: true, mode: 0o700 });
+        // Archive to _versions/<ISO timestamp> instead of wiping.
+        const ts = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+        const versionDir = path.join(runDir, "_versions", ts);
+        fs.mkdirSync(versionDir, { recursive: true, mode: 0o700 });
+        for (const item of fs.readdirSync(runDir)) {
+          if (item === "_versions" || item === "config.json") continue;
+          fs.renameSync(path.join(runDir, item), path.join(versionDir, item));
+        }
         if (savedConfig) fs.writeFileSync(cfgFile, savedConfig, { mode: 0o600 });
-        console.log("[redcell] previous run was killed — cleaned run dir, preserved config.json");
+        console.log(`[redcell] previous run archived to _versions/${ts}, preserved config.json`);
       }
     }
   }
