@@ -39,12 +39,12 @@ export const DEFAULT_ROLES = [
   { role: "scribe", model: "unset" },
 ];
 
-/** Vault folder: explicit env wins, then the Mac vault path, then a local ~/BrainLab/44-ctf if it exists. */
+/** Vault folder: explicit env wins, then the Mac vault path, then the local ~/Documents/BrainLab/44-ctf if it exists. */
 function defaultCtfDir(): string {
   if (process.env.REDCELL_CTF_DIR) return process.env.REDCELL_CTF_DIR;
   const mac = "/Users/I513072/Documents/BrainLab/44-ctf";
   if (fs.existsSync(mac)) return mac;
-  const local = path.join(os.homedir(), "BrainLab", "44-ctf");
+  const local = path.join(os.homedir(), "Documents", "BrainLab", "44-ctf");
   if (fs.existsSync(local)) return local;
   return mac;
 }
