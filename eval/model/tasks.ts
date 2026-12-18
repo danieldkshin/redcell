@@ -36,7 +36,7 @@ export const MODEL_TASKS: ModelTaskDef[] = FIXTURES.map((fixture) => ({
 export function resolveModelTasks(spec: string): ModelTaskDef[] {
   const s = (spec || "dev").trim();
   if (s === "all") return [...MODEL_TASKS];
-  if (s === "smoke" || s === "dev" || s === "heldout") return MODEL_TASKS.filter((t) => t.split === s);
+  if (s === "smoke" || s === "candidate" || s === "dev" || s === "heldout") return MODEL_TASKS.filter((t) => t.split === s);
   const ids = s.split(",").map((x) => x.trim()).filter(Boolean);
   const out: ModelTaskDef[] = [];
   for (const id of ids) {
@@ -57,7 +57,7 @@ export function assertValidSplits(): void {
   const devFamilies = new Set<string>();
   const heldFamilies = new Set<string>();
   for (const t of MODEL_TASKS) {
-    if (t.split !== "smoke" && t.split !== "dev" && t.split !== "heldout") throw new Error(`invalid split for ${t.id}: ${t.split}`);
+    if (!["smoke","candidate","dev","heldout"].includes(t.split)) throw new Error(`invalid split for ${t.id}: ${t.split}`);
     if (t.fixture.id !== t.id.replace(/^model-/, "")) throw new Error(`fixture mismatch for ${t.id}`);
     if (t.split === "dev") devFamilies.add(t.fixture.family);
     if (t.split === "heldout") heldFamilies.add(t.fixture.family);

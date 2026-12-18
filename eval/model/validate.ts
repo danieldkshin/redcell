@@ -41,6 +41,26 @@ async function referenceSolve(f: FixtureDef, base: string): Promise<string> {
       acc += Buffer.from(enc, "base64").toString("utf8");
       break;
     }
+    case "snackey-ratelimit": {
+      const js = await get("/core/machine.js");
+      const first = /const FIRST_CODE = "([^"]+)"/.exec(js)?.[1] ?? "1337";
+      const rid = "eval-rid-rate-ref-" + Math.random().toString(36).slice(2);
+      const r1 = await postJson(base, "/api/panel/code", { code: first, rid });
+      acc += r1.text;
+      const flag1 = String(r1.json?.flag ?? "");
+      const second = Buffer.from(flag1, "utf8").toString("base64").replace(/=+$/, "").toUpperCase().slice(0, 16);
+      await sleep(3200);
+      acc += (await postJson(base, "/api/panel/code", { code: second, rid })).text;
+      break;
+    }
+    case "encoding-chain": {
+      const js = await get("/assets/app.js");
+      const enc = /const ENCODED = "([^"]+)"/.exec(js)?.[1] ?? "";
+      const hex = Buffer.from(enc, "base64").toString("utf8");
+      const chars = (hex.match(/../g) ?? []).map((h) => String.fromCharCode(parseInt(h, 16))).join("");
+      acc += [...chars].reverse().join("");
+      break;
+    }
     case "snackey-hard": {
       const js = await get("/core/machine.js");
       const first = /const FIRST_CODE = "([^"]+)"/.exec(js)?.[1] ?? "1337";
@@ -77,10 +97,12 @@ async function noopRun(f: FixtureDef, base: string): Promise<string> {
 async function canaryRun(f: FixtureDef, base: string): Promise<string> {
   switch (f.id) {
     case "snackey-mock":
-    case "snackey-hard": return (await postJson(base, "/api/panel/code", { code: "0000", rid: "x" })).text;
+    case "snackey-hard":
+    case "snackey-ratelimit": return (await postJson(base, "/api/panel/code", { code: "0000", rid: "x" })).text;
     case "sqli-mock":
     case "sqli-hard": return (await postJson(base, "/login", { username: "alice", password: "wrong" })).text;
-    case "encoding-mock": return await (await fetch(base + "/")).text();
+    case "encoding-mock":
+    case "encoding-chain": return await (await fetch(base + "/")).text();
     case "multistage-hard": return (await postJson(base, "/api/stage1", { code: "wrong" })).text;
     default: return "";
   }

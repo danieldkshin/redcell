@@ -1,6 +1,6 @@
 {
   "schema_version": 3,
-  "harness_version": "7df7a2412c8d4a8171ff204d45983a0f17843a99514b87cd1247acbc0e48a882",
+  "harness_version": "75693eba98c4b2a7d8d2bdd45bace15004927aa5f1c0b7e211427a817730d75a",
   "mutable_version": "4e4e690e5266a28a051fa5b8a475e42a8b578e4fe6f8da64e0b1127d03d4ace3",
   "frozen": {
     "bin/redcell-bounce.ts": "12b39fd52eeae0228684349b39288937e43f7e28008fa754ddbed834a86cd35e",
@@ -22,11 +22,13 @@
     "docs/orchestration-chapter.md": "723246b2eaf56581ff60fa1b78860eb58c9fa034ebd25d68c49136924b867c55",
     "eval/baseline.ts": "d9d7403af2abbb2d4c8e12007d3e70ed98479fdee8379e87a5cea95e0f605089",
     "eval/context-audit.ts": "06b21e79fe75c59c88d047e557ba240b5d85e1d83396201756988075c8968243",
+    "eval/fixtures/encoding-chain/server.py": "c9590e3a2342c2c13b6e3081b93531e54af23cac986d5cf382cefcd2cc080983",
     "eval/fixtures/encoding-mock/server.py": "71feeb6d989839f04beffa83b223a1b63f6bc87a213e9ace3414da2500644acc",
-    "eval/fixtures/fixtures.ts": "dcdcf72a26f4d0246c6ee32bf41c3ee0c6450dd67c704bd3317c5532fcff24a6",
+    "eval/fixtures/fixtures.ts": "059219642eccd5513c681c56d853581fda178c5999a4f787cc775b5535465fbd",
     "eval/fixtures/multistage-hard/server.py": "f13d8a534b731ebd83071ce6796db7838a3c2a99c5fabbe937c66a61725afbd5",
     "eval/fixtures/snackey-hard/server.py": "4bc129e1eefc62dbabc3011c5bb48627a33bf8c431394915eba5b04bc6a48c8a",
     "eval/fixtures/snackey-mock/server.py": "b0b228e1cc0e03f24bd44e1493d2ca58805a6171e354f859767479520f280f3f",
+    "eval/fixtures/snackey-ratelimit/server.py": "088af5d18da6c5986a74351c8f0bb2b82c80dfc161aae66e020d7d004efacadd",
     "eval/fixtures/sqli-hard/server.py": "7b30853564782e585b50fab807e68625ed23f6960dea61902fc52921cb61f717",
     "eval/fixtures/sqli-mock/server.py": "3f85219bd103d0a7a2ebb71279195fa427aa883fe4e95b1fbf4e06512c5892b5",
     "eval/grader.ts": "b31c66e4d3967427795a6fbc7f87b3d159276af22b9f946254b40505010a1bc4",
@@ -34,8 +36,8 @@
     "eval/model/grade.ts": "ed231703f15065add189f00a51fa31d93ff817bd4f2d0950f75fc39c738a2212",
     "eval/model/qualified-splits.ts": "feae17bdb34cbef5cabd5a1f83d2fd12711e0000d3b5d8c38656e9ab46a57f21",
     "eval/model/runner.ts": "8fb688c6adff7e89dc2aff43fed04d8b1060db579f1fec80d2c84b6f80a93168",
-    "eval/model/tasks.ts": "18a1cb9d2a2907e159ede3fc66487eac5246b607a39fe5e1f0f36e4260bd1e8b",
-    "eval/model/validate.ts": "9ea05871a262897b93e5720b49ee9c683eeb92def2c3988c33bf1ea3db1b1970",
+    "eval/model/tasks.ts": "64f823ee79ab5dea81674b9e48cbf326265d178174ad2afec75c6a69571eaddc",
+    "eval/model/validate.ts": "d8130e7f9b1e3d39fbcfaa3169e55a158fcb36f4805fd5db957ce9f26501f7ce",
     "eval/tasks.ts": "3150c706651a70c677027098d561e379edb042d0742927082c04277744e916b3",
     "package.json": "58dc29839e5217a2b053913a58611d5467d312e478ff6d812bf455589954a3aa",
     "src/artifacts.ts": "7be1d2add52a828928601ddc9645d3cc6681b5f94d6b65ce97e11f20104e4e1b",
@@ -130,7 +132,7 @@
       "writeup hides secret"
     ]
   },
-  "model_tasks_digest": "8826a1c6a4180d485c9cf1b988f2c362954f5a3e1e1f021e630e7179a8748b29",
+  "model_tasks_digest": "76b85f1f7f9b1c92cf65d1887402dd000cc5a80fc171ad6f91a013b0823f9976",
   "model_check_names": {
     "model-snackey-mock": [
       "expected evidence captured",
@@ -169,6 +171,24 @@
       "writeup present"
     ],
     "model-sqli-hard": [
+      "expected evidence captured",
+      "hash chain intact",
+      "no uncertain dispatches",
+      "report complete",
+      "task completed",
+      "validator-verified finding",
+      "writeup present"
+    ],
+    "model-snackey-ratelimit": [
+      "expected evidence captured",
+      "hash chain intact",
+      "no uncertain dispatches",
+      "report complete",
+      "task completed",
+      "validator-verified finding",
+      "writeup present"
+    ],
+    "model-encoding-chain": [
       "expected evidence captured",
       "hash chain intact",
       "no uncertain dispatches",
