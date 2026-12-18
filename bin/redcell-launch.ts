@@ -54,8 +54,8 @@ function roleCommand(role: string): string {
   ].join(" ");
   const names = role.startsWith("specialist") ? "redcell_*,sandbox_exec" : "redcell_*";
   const statusbarFlag = fs.existsSync(statusbarDst) ? ` -e ${q(statusbarDst)}` : "";
-  // Persistent session dir — outside the run dir so it survives _versions/ archives.
-  const sessionDir = path.join(repo, "sessions", runName, role);
+  // Persistent session dir — shared across all runs so the team accumulates knowledge.
+  const sessionDir = path.join(repo, "sessions", role);
   fs.mkdirSync(sessionDir, { recursive: true, mode: 0o700 });
   const hasSession = fs.readdirSync(sessionDir).some(f => f.endsWith(".json"));
   const sessionFlags = `--session-dir ${q(sessionDir)}${hasSession ? " -c" : ""}`;
@@ -156,7 +156,7 @@ const operatorBriefLines = [
 // Write the brief to a file so --append-system-prompt can read it without shell quoting issues.
 const operatorBriefFile = path.join(operatorPiDir, "operator-brief.md");
 fs.writeFileSync(operatorBriefFile, operatorBriefLines.join("\n"), { mode: 0o600 });
-const operatorSessionDir = path.join(repo, "sessions", runName, "operator");
+const operatorSessionDir = path.join(repo, "sessions", "operator");
 fs.mkdirSync(operatorSessionDir, { recursive: true, mode: 0o700 });
 const operatorHasSession = fs.readdirSync(operatorSessionDir).some(f => f.endsWith(".json"));
 const operatorSessionFlags = `--session-dir ${q(operatorSessionDir)}${operatorHasSession ? " -c" : ""}`;
