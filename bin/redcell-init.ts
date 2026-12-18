@@ -3,8 +3,8 @@
 // Usage: redcell-init <event> <challenge-slug> <challenge-url> [description]
 //
 // Examples:
-//   redcell-init holiday-hack-2026 5n4ck3y "https://snackey.2026.../?&challenge=termSnackey&..."
-//   redcell-init holiday-hack-2026 5n4ck3y "https://..." "Vending machine — get the ticket code and vend a badge"
+//   redcell-init 2026-11-holiday-hack-challenge 5n4ck3y "https://snackey.2026.../?&challenge=termSnackey&..."
+//   redcell-init 2026-11-holiday-hack-challenge 5n4ck3y "https://..." "Vending machine — get the ticket code and vend a badge"
 //
 // The host and port are extracted from the URL automatically.
 // config.json is written to $REDCELL_HOME/<event>-<challenge>/config.json.
@@ -17,7 +17,7 @@ import * as path from "node:path";
 const args = process.argv.slice(2);
 if (args.length < 3) {
   console.error("usage: redcell-init <event> <challenge-slug> <challenge-url> [description]");
-  console.error("  event:          e.g. holiday-hack-2026");
+  console.error("  event:          e.g. 2026-11-holiday-hack-challenge");
   console.error("  challenge-slug: e.g. 5n4ck3y  (lowercase, hyphens ok)");
   console.error("  challenge-url:  full URL from the game page");
   console.error("  description:    optional one-liner goal (default: auto-generated from URL params)");

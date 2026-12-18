@@ -50,7 +50,7 @@ redcell-init <event> <challenge-slug> "<full-url>" ["one-line description"]
 ```
 Example:
 ```bash
-redcell-init holiday-hack-2026 5n4ck3y "https://snackey.2026.../?..." "Vending machine — get the ticket code and vend a badge"
+redcell-init 2026-11-holiday-hack-challenge 5n4ck3y "https://snackey.2026.../?..." "Vending machine — get the ticket code and vend a badge"
 ```
 This writes `~/.redcell/<event>-<challenge>/config.json` with the allowlist (host extracted from URL) and a `taskDescription`. Re-running is safe — it merges with an existing config.
 
@@ -117,7 +117,7 @@ If a previous run was killed or left a stale crash lock, the dir is archived to 
 ### Quick status
 ```bash
 redcell-status <event>-<challenge>
-# e.g.: redcell-status holiday-hack-2026-5n4ck3y
+# e.g.: redcell-status 2026-11-holiday-hack-challenge-5n4ck3y
 ```
 Shows: halted/killed/captain_down flags, all tasks (state/attempts/trips), active leases, findings (verified vs unverified), pending approvals.
 
@@ -135,7 +135,7 @@ Artifacts live at `~/.redcell/<run>/artifacts/raw/<hash>`. Find the hash from th
 ```bash
 python3 - <<PYEOF
 import json, pathlib
-run = pathlib.Path.home() / ".redcell/holiday-hack-2026-5n4ck3y"
+run = pathlib.Path.home() / ".redcell/2026-11-holiday-hack-challenge-5n4ck3y"
 arts = run / "artifacts/raw"
 events = [json.loads(l) for l in (run/"events.jsonl").read_text().splitlines() if l.strip()]
 for e in events[-10:]:
@@ -169,7 +169,7 @@ bun bin/redcell-human.ts <run> promote <finding-id> "verified manually — game 
 ### Kill the run
 ```bash
 redcell-kill <event>-<challenge>
-# e.g.: redcell-kill holiday-hack-2026-5n4ck3y
+# e.g.: redcell-kill 2026-11-holiday-hack-challenge-5n4ck3y
 ```
 Stops all Pi sessions, removes sandbox containers, records a kill event. The next `redcell-launch` auto-cleans and starts fresh.
 
@@ -193,12 +193,12 @@ Stops all Pi sessions, removes sandbox containers, records a kill event. The nex
 
 ```bash
 # How many events? Any findings?
-redcell-status holiday-hack-2026-5n4ck3y
+redcell-status 2026-11-holiday-hack-challenge-5n4ck3y
 
 # What are the last 20 events?
 python3 - <<PYEOF
 import json, pathlib
-run = pathlib.Path.home() / ".redcell/holiday-hack-2026-5n4ck3y"
+run = pathlib.Path.home() / ".redcell/2026-11-holiday-hack-challenge-5n4ck3y"
 events = [json.loads(l) for l in (run/"events.jsonl").read_text().splitlines() if l.strip()]
 for e in events[-20:]:
     b = json.loads(e["body"]) if isinstance(e["body"], str) else e["body"]
