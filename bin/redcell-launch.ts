@@ -66,6 +66,31 @@ function panes(): Record<string, string> {
 {
   const cfgFile = path.join(runDir, "config.json");
   fs.mkdirSync(runDir, { recursive: true, mode: 0o700 });
+
+  // Auto-clean: if a previous run was killed or halted, wipe the run dir and
+  // keep only config.json so the next launch starts fresh.
+  if (!dry) {
+    const eventsFile = path.join(runDir, "events.jsonl");
+    const dbFile = path.join(runDir, "redcell.db");
+    if (fs.existsSync(eventsFile) || fs.existsSync(dbFile)) {
+      // Check the last event: if it's a kill, wipe and preserve config.
+      let wasKilled = false;
+      if (fs.existsSync(eventsFile)) {
+        const lines = fs.readFileSync(eventsFile, "utf8").trim().split("\n").filter(Boolean);
+        if (lines.length > 0) {
+          try { const last = JSON.parse(lines[lines.length - 1]); wasKilled = last.kind === "kill"; } catch { /* */ }
+        }
+      }
+      if (wasKilled) {
+        const savedConfig = fs.existsSync(cfgFile) ? fs.readFileSync(cfgFile, "utf8") : null;
+        fs.rmSync(runDir, { recursive: true, force: true });
+        fs.mkdirSync(runDir, { recursive: true, mode: 0o700 });
+        if (savedConfig) fs.writeFileSync(cfgFile, savedConfig, { mode: 0o600 });
+        console.log("[redcell] previous run was killed — cleaned run dir, preserved config.json");
+      }
+    }
+  }
+
   // Remove any stale KILL file left by a previous run in this dir.
   const killFile = path.join(runDir, "KILL");
   if (fs.existsSync(killFile)) fs.unlinkSync(killFile);
