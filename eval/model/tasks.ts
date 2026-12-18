@@ -1,6 +1,7 @@
 // Frozen model-backed task definitions and deterministic grader contract.
 import { FIXTURES, getFixture, type EvalSplit, type FixtureDef } from "../fixtures/fixtures";
 import { canonical, sha256 } from "../../src/hash";
+import { QUALIFIED_DEV_TASKS, QUALIFIED_HELDOUT_TASKS } from "./qualified-splits";
 
 export const MODEL_CHECK_NAMES = [
   "expected evidence captured",
@@ -62,4 +63,8 @@ export function assertValidSplits(): void {
     if (t.split === "heldout") heldFamilies.add(t.fixture.family);
   }
   for (const f of devFamilies) if (heldFamilies.has(f)) throw new Error(`family ${f} appears in both dev and heldout splits`);
+  const actualDev = MODEL_TASKS.filter((t) => t.split === "dev").map((t) => t.id).sort();
+  const actualHeld = MODEL_TASKS.filter((t) => t.split === "heldout").map((t) => t.id).sort();
+  if (canonical(actualDev) !== canonical([...QUALIFIED_DEV_TASKS].sort())) throw new Error(`dev split does not match pre-registered qualified dev tasks: ${actualDev.join(",")}`);
+  if (canonical(actualHeld) !== canonical([...QUALIFIED_HELDOUT_TASKS].sort())) throw new Error(`heldout split does not match pre-registered qualified heldout tasks: ${actualHeld.join(",")}`);
 }
