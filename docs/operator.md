@@ -87,6 +87,12 @@ redcell-launch <event> <challenge-slug>
 ```
 If a previous run was killed or left a stale crash lock, the dir is archived to `_versions/<timestamp>` and config is preserved; the new run gets a fresh run id and tokens. The captain gets a nudge 1 second after session start and self-starts. Broker-managed roles use fresh run-scoped sessions under the run dir; standing team sessions in `sessions/<role>/` are not mixed into runs. See section 0 for the manual team-session resume procedure.
 
+### Meta-Harness evaluation (before promoting harness changes)
+- `bun run eval --trials N` runs the deterministic local eval suite (`eval/tasks.ts`) through the real broker/harness; scorecards write to `~/.redcell/evals/`.
+- `bun run eval --compare a.json b.json` compares candidate vs baseline per task and metric.
+- Harness versions are hashed over mutable harness files (`src/harness.ts`); frozen security/oracle files must stay unchanged. Launch records/checkpoints/reports record `harness_version`.
+- Full loop, frozen/mutable file lists and promotion rules: `docs/harness-eval.md`.
+
 ### P0 hardening behavior (operator checklist)
 - **Fail closed:** the broker refuses role ops without a valid token + run id + the pinned extension/tool-manifest handshake (`src/attest.ts`); a plain Pi session cannot act as a role. The extension verifies the handshake on `session_start`.
 - **Single writer:** `broker.lock` prevents a duplicate broker for the same run; stale locks are replaced, and `redcell-launch` archives stale/crashed run dirs before starting fresh.

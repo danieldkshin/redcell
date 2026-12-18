@@ -73,6 +73,12 @@ State machines: task `leased -> done | abandoned`, lapse/breaker `leased -> open
 - **Post-run/archive access (`src/session-audit.ts`, `bin/redcell-report.ts`):** report rebuild resolves the newest live or `_versions/<ts>` run dir with no broker running.
 - Tests: `test/p0.test.ts` covers fail-closed attestation, run-id mismatch, single-writer lock/stale takeover, idempotent kill, checkpoint provenance/expiry/assets/rate limits/brief history, human-promoted report labels, history paging guardrail, approval escalation, URL secret extraction, extension pinning and archive resolution.
 
+## Meta-Harness evaluation (harness optimization)
+
+- `src/harness.ts`: frozen/mutable surface manifest; `harness_version` hashes mutable harness files; `verifyFrozenCore()` fails closed if frozen authority/oracle files change. LaunchRecord, checkpoint, report and broker meta carry `harness_version`.
+- `eval/tasks.ts` + `eval/grader.ts`: frozen deterministic local eval suite (5 scripted tasks: web-finding, rate-limit-recovery, loop-guard, approval-flow, provenance) running against the real in-process broker with no network/models; scorecard aggregates pass rates and process metrics (requests, errors, breakers, uncertain, duplicate requests, artifacts).
+- `bin/redcell-eval.ts` (`bun run eval`): runs trials, writes `~/.redcell/evals/<ts>_<version>.json`, supports `--json` and `--compare`; exits nonzero on task failure. `docs/harness-eval.md` documents the operator-driven promotion loop and frozen-core rules.
+
 ## M4: sandbox and the hard gate
 
 - `src/sandbox.ts` / `bin/redcell-sandbox.ts up|down <event>`: one container per specialist (`--read-only`, tmpfs only, `--cap-drop ALL`, `no-new-privileges`, non-root, pids/mem/cpu limits, no mounts) on an `--internal` Docker network (no route out). Default image `alpine:3` (override `REDCELL_IMAGE`).

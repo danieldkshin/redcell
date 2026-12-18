@@ -29,6 +29,7 @@ export interface Config {
   briefVersion?: number; // operator brief version for this run
   briefRunId?: string; // run id the current taskDescription belongs to
   briefHistory?: { run_id: string; text: string; archived_at: number }[]; // previous briefs, historical only
+  harnessVersion?: string; // mutable harness hash used for this run
 }
 
 export const DEFAULT_ROLES = [
@@ -75,6 +76,7 @@ export function defaultConfig(event: string): Config {
     briefVersion: 1,
     briefRunId: undefined,
     briefHistory: [],
+    harnessVersion: undefined,
   };
 }
 

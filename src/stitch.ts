@@ -115,6 +115,7 @@ export function buildReport(i: StitchInput): { markdown: string; complete: boole
   L.push(`| Human interventions | ${human.length ? human.join(", ") : "none"} |`);
   L.push(`| Halts / kills | ${c("halt")} / ${c("kill")} |`);
   if (i.config.runId) L.push(`| Run id | ${i.config.runId} |`);
+  if (i.config.harnessVersion) L.push(`| Harness version | ${i.config.harnessVersion} |`);
   L.push("");
 
   L.push("## Findings", "");
@@ -140,6 +141,7 @@ export function buildReport(i: StitchInput): { markdown: string; complete: boole
   const fmLines = ["---", "type: note", "author: ai", `created: ${i.now.toISOString().slice(0, 10)}`, `event: ${slug(i.event)}`, "status: auto-draft", `complete: ${complete}`, `verified_challenges: ${verified}/${ws.length}`];
   if (humanCount) fmLines.push(`human_promoted_challenges: ${humanCount}/${ws.length}`);
   if (i.config.runId) fmLines.push(`run_id: ${i.config.runId}`);
+  if (i.config.harnessVersion) fmLines.push(`harness_version: ${i.config.harnessVersion}`);
   fmLines.push("tags: [ctf, report, redcell]", "---", "");
   const fm = fmLines.join("\n");
   return { markdown: fm + L.join("\n") + "\n", complete, challenges: ws.length, verified };

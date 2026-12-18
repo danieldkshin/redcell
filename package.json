@@ -10,7 +10,8 @@
     "gate:proxy": "bun test/gate/proxy-gate.ts",
     "build:proxy": "docker build -f docker/Proxy.Dockerfile -t redcell-proxy:local .",
     "build:sandbox": "docker build -f docker/Sandbox.Dockerfile -t redcell-sandbox:local .",
-    "build:proxy-test": "docker build -f docker/ProxyTest.Dockerfile -t redcell-proxy-test:local ."
+    "build:proxy-test": "docker build -f docker/ProxyTest.Dockerfile -t redcell-proxy-test:local .",
+    "eval": "bun bin/redcell-eval.ts"
   },
   "devDependencies": {
     "bun-types": "^1.4.5",

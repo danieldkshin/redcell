@@ -31,6 +31,8 @@ export interface BrokerDeps {
   recall?: Recall;
   /** Run identity/epoch for attestation and provenance. Stored in DB meta. */
   runId?: string;
+  /** Mutable harness hash for this run. Stored in DB meta. */
+  harnessVersion?: string;
 }
 
 export class Broker {
@@ -41,6 +43,7 @@ export class Broker {
   private startedAt: number;
   private subs = new Map<string, Set<(m: { text: string; seq?: number; topic: string }) => void>>();
   readonly runId: string;
+  readonly harnessVersion?: string;
   private escalatedApprovals = false;
 
   constructor(private d: BrokerDeps) {
@@ -49,6 +52,8 @@ export class Broker {
     if (savedRun && d.runId && savedRun !== d.runId) throw new BrokerError("run_mismatch", `broker run id ${d.runId} does not match existing run ${savedRun}`);
     this.runId = d.runId ?? savedRun ?? randomUUID();
     if (!savedRun) d.store.setMeta("run_id", this.runId);
+    this.harnessVersion = d.harnessVersion ?? d.store.getMeta("harness_version") ?? undefined;
+    if (this.harnessVersion && !d.store.getMeta("harness_version")) d.store.setMeta("harness_version", this.harnessVersion);
     this.startedAt = Number(d.store.getMeta("started_at") ?? this.now());
     if (!d.store.getMeta("started_at")) d.store.setMeta("started_at", String(this.startedAt));
     this.captainLastSeen = this.now();
@@ -220,6 +225,7 @@ export class Broker {
       hasProxy,
       allowlist: allowlistHosts,
       runId: this.runId,
+      harnessVersion: this.harnessVersion ?? this.d.config.harnessVersion,
       briefVersion: this.d.config.briefVersion,
       briefRunId: this.d.config.briefRunId,
       briefHistory: this.d.config.briefHistory,
@@ -737,6 +743,7 @@ export class Broker {
   adminStatus() {
     return {
       run_id: this.runId,
+      harness_version: this.harnessVersion ?? this.d.store.getMeta("harness_version") ?? undefined,
       halted: this.isHalted(), killed: this.d.store.getMeta("killed") === "1", captain_down: this.captainDown,
       last_seq: this.d.store.lastSeq(),
       tasks: this.all("SELECT task_id, challenge, state, attempts, trips, assignee FROM tasks"),

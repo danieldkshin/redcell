@@ -13,6 +13,7 @@ import { sandboxUp, proxyUp, sandboxDown, DEFAULT_IMAGE } from "../src/sandbox";
 import type { Destination } from "../src/proxy";
 import { readLaunchRecord } from "../src/launch";
 import { hasLiveBroker } from "../src/lock";
+import { harnessVersion } from "../src/harness";
 
 const args = process.argv.slice(2);
 const positional = args.filter((a) => !a.startsWith("--"));
@@ -131,6 +132,7 @@ function panes(): Record<string, string> {
     if (!cur.briefRunId || cur.briefRunId !== runId) cur.briefVersion = Math.max(1, Number(cur.briefVersion) || 1);
     cur.briefRunId = runId;
     cur.runId = runId;
+    cur.harnessVersion = harnessVersion(repo);
     fs.writeFileSync(cfgFile, JSON.stringify(cur, null, 2), { mode: 0o600 });
   }
 }

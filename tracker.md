@@ -23,3 +23,9 @@ Design decisions and execution history: BrainLab `99-ai/to-review/2026-12-15-bra
 - Implemented P0 plan from team audit: run identity/manifest + single-writer `broker.lock` + stale-crash archive; broker-side extension/tool-manifest attestation (`src/attest.ts`); idempotent kill with fallback kill record and process/tail/broker reaping; run-scoped fresh broker sessions; brief versioning/history; checkpoint provenance (validator vs human-promoted), approval expiry/escalation, saved-asset manifest, observed 429/backoff, dead-end hypotheses and next action; scribe history-completion guardrail; URL token/dna secret auto-redaction; archive-aware offline report rebuild (`src/session-audit.ts`).
 - Docs updated: `docs/operator.md` section 0 + launch checklist; `ARCHITECTURE.md` P0 hardening notes.
 - Verification: `bun test` 55/55 pass; `tsc --noEmit` clean; `bun run gate` 10/10 pass (real Docker gate). Stray `sessions/holiday-hack-2026-5n4ck3y` removed. All changes committed locally; push status per vault-guard.
+
+## 2026-12-18 10:35 MST: evaluator milestone scaffold
+
+- Added Meta-Harness manifest (`src/harness.ts`), deterministic local eval suite (`eval/tasks.ts`, `eval/grader.ts`, 5 frozen tasks), CLI (`bin/redcell-eval.ts`, `bun run eval`), tests (`test/harness-eval.test.ts`) and docs (`docs/harness-eval.md`).
+- Wired `harness_version` into launch records, configs, broker meta/status, checkpoint header and report run record/frontmatter.
+- Frozen security/oracle files cannot be changed by candidate harnesses; promotion requires tests + gate + multi-trial eval comparison + operator approval. Eval CLI not run yet (awaiting operator go-ahead).
