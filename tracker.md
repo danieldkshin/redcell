@@ -86,3 +86,10 @@ Design decisions and execution history: BrainLab `99-ai/to-review/2026-12-15-bra
 ## 2026-12-18 15:30 MST: team discussion on saturated suite
 
 - Team consensus after candidate #2 and harder mocks all always-solved: stop synthetic mock optimization; prioritize live/archived real challenge use + instrumentation, finish cheap second-model transfer check (baseline+candidate, dev+heldout with cap; DeepSeek-family caveat), only build fixture(s) from observed real failures, low-risk context hygiene only, defer proposer loop until trusted gates + real failure corpus. Missing discriminating dimensions listed (long-horizon/compaction, stateful browser/auth, ambiguity/decoys/injection, exploit chains, multi-agent coordination, writeup quality, tool/429/uncertainty, failure-recovery efficiency, anti-memorization hidden variants). No further synthetic eval spend until reassessment.
+
+## 2026-12-18 16:15 MST: second-model transfer check (C)
+
+- Model2 `openrouter/deepseek/deepseek-v4.1-flash`, 3 trials/task, baseline (pre-candidate2 mutable files at beebaa7) vs candidate #2 (99cd662):
+  - dev baseline 0.667 (38/42), $0.1521, 55.3 tool calls -> candidate 0.833 (41/42), $0.1340, 51 tool calls; compare exit 0.
+  - heldout baseline 1.0 (21/21), $0.0733 -> candidate 0.667 (18/21), $0.0483; one trial abandoned both tasks; compare --fail-on-regression exit 1.
+- Transfer spend ~$0.408. Result mixed/weak (same DeepSeek family; 3 trials noisy); no code changes. Team consensus: stop synthetic eval spend; instrument real live/archived challenge traces and build future fixtures only from observed failures; consider more trials/other model only after reassessment.
