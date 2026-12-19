@@ -3,6 +3,7 @@ import * as fs from "node:fs";
 import { ArtifactStore, CapReached } from "./artifacts";
 import { checkAttestation } from "./attest";
 import { buildCheckpoint, buildHistory } from "./checkpoint";
+import { hostMatches } from "./proxy";
 import type { Recall } from "./recall";
 import { redact as redactSecrets } from "./artifacts";
 import { buildAppendices, computeChallengeTiming, lintWriteup } from "./report";
@@ -570,13 +571,11 @@ export class Broker {
 
   // ---------- admission: exec ----------
   private inScope(targets: string[]): boolean {
-    // allowlist entries can be plain hostname strings OR Destination objects {host, port}.
-    const allow = new Set(
-      this.d.config.allowlist.map((x: any) =>
-        (typeof x === "string" ? x : x?.host ?? "").toLowerCase()
-      )
+    // allowlist entries can be plain hostname strings OR Destination objects {host, port}; `*.example.com` matches subdomains.
+    const allow = this.d.config.allowlist.map((x: any) =>
+      String(typeof x === "string" ? x : x?.host ?? "").toLowerCase()
     );
-    return targets.every((t) => allow.has(t.toLowerCase()));
+    return targets.every((t) => allow.some((p) => hostMatches(p, t)));
   }
 
   private tripBreaker(t: { task_id: string; challenge: string; assignee?: string }, breaker: string, detail: string): never {

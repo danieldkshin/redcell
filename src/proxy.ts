@@ -3,6 +3,16 @@ import * as net from "node:net";
 import { lookup } from "node:dns/promises";
 
 export interface Destination { host: string; port: number }
+
+/** Allowlist match: exact hostname or a single-level-scoped wildcard `*.example.com`. */
+export function hostMatches(pattern: string, host: string): boolean {
+  const p = String(pattern ?? "").toLowerCase();
+  const h = String(host ?? "").toLowerCase();
+  if (p === h) return true;
+  if (!p.startsWith("*.")) return false;
+  const suffix = p.slice(1);
+  return h.length > suffix.length && h.endsWith(suffix);
+}
 export interface ProxyOptions {
   allowlist: Destination[];
   resolve?: (host: string) => Promise<string[]>;
@@ -46,7 +56,7 @@ export function parseConnect(header: string): Destination {
 
 /** Resolve exactly once and dial the checked IP, never resolve again at connect time. */
 export async function admit(destination: Destination, opts: ProxyOptions): Promise<string> {
-  if (!opts.allowlist.some((d) => d.host.toLowerCase() === destination.host && d.port === destination.port)) throw new Error("destination denied");
+  if (!opts.allowlist.some((d) => d.port === destination.port && hostMatches(d.host, destination.host))) throw new Error("destination denied");
   const resolver = opts.resolve ?? (async (host: string) => (await lookup(host, { all: true, family: 4 })).map((a) => a.address));
   const addresses = await resolver(destination.host);
   const allowed = opts.addressAllowed ?? publicAddress;

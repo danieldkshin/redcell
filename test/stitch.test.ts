@@ -85,3 +85,18 @@ test("without a summary the report is flagged incomplete; a reviewed report is n
   void second;
   fs.rmSync(dir, { recursive: true });
 });
+
+test("human-promoted status survives report rebuilds from a different run store", async () => {
+  const { h, dir } = await twoChallenges();
+  const wf = `${dir}/hh-test/web-1/writeup.md`;
+  const before = fs.readFileSync(wf, "utf8");
+  const after = before.replace(/\| Status \| solved, validator-verified \|/, "| Status | solved, human-promoted (not validator-verified) |");
+  expect(after).not.toBe(before);
+  fs.writeFileSync(wf, after);
+  const r = await h.call("scribe", "write_report", { markdown: summary });
+  const text = fs.readFileSync(`${fs.realpathSync(dir)}/${r.path}`, "utf8");
+  expect(text).toContain("human_promoted_challenges: 1/2");
+  expect(text).toMatch(/\| \[web-1\]\(#web-1\) \| solved, human-promoted \(not validator-verified\) \|/);
+  expect(text).toContain("0 validator-verified, 1 human-promoted, 1 not verified");
+  fs.rmSync(dir, { recursive: true });
+});

@@ -1,3 +1,4 @@
+import { hostMatches } from "../src/proxy";
 import { expect, test } from "bun:test";
 import * as net from "node:net";
 import { admit, createProxy, parseConnect, publicAddress } from "../src/proxy";
@@ -46,4 +47,11 @@ test("tunnel carries data to checked IP and rejects an unapproved destination", 
   expect(await wire(pp, "CONNECT evil.example:443 HTTP/1.1\r\n\r\n")).toContain("403");
   expect(await wire(pp, "GET / HTTP/1.1\r\n\r\n")).toContain("400");
   proxy.close(); echo.close();
+});
+
+test("hostMatches supports scoped wildcard allowlists", () => {
+  expect(hostMatches("*.gx.holidayhackchallenge.com", "coldtrail-abc.gx.holidayhackchallenge.com")).toBe(true);
+  expect(hostMatches("*.gx.holidayhackchallenge.com", "gx.holidayhackchallenge.com")).toBe(false);
+  expect(hostMatches("*.gx.holidayhackchallenge.com", "evil.example.com")).toBe(false);
+  expect(hostMatches("gatexor.2026.holidayhackchallenge.com", "gatexor.2026.holidayhackchallenge.com")).toBe(true);
 });

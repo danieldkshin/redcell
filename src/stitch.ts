@@ -57,7 +57,7 @@ export interface StitchInput { ctfDir: string; event: string; store: Store; conf
 
 export function challengeWriteups(ctfDir: string, event: string) {
   const root = path.join(ctfDir, slug(event));
-  const out: { slug: string; title: string; verified: boolean; status: string; body: string; appendix: string; tldr: string; timing: TimingSummary }[] = [];
+  const out: { slug: string; title: string; verified: boolean; promoted: boolean; status: string; body: string; appendix: string; tldr: string; timing: TimingSummary }[] = [];
   if (!fs.existsSync(root)) return out;
   for (const d of fs.readdirSync(root, { withFileTypes: true }).filter((e) => e.isDirectory() && !e.name.startsWith("_")).sort((a, b) => a.name.localeCompare(b.name))) {
     const f = path.join(root, d.name, "writeup.md");
@@ -66,7 +66,7 @@ export function challengeWriteups(ctfDir: string, event: string) {
     const i = body.indexOf("\n## Appendix A");
     const main = (i >= 0 ? body.slice(0, i) : body).replace(/^\s*# [^\n]*\n+/, "");
     const tl = /## TL;DR\s*\n+([\s\S]*?)\n## /.exec(main + "\n## ")?.[1]?.trim().replace(/\s+/g, " ") ?? "";
-    out.push({ slug: d.name, title: fm.challenge ?? d.name, verified: fm.verified === "true", status: fm.status ?? "", body: main.trim(), appendix: i >= 0 ? body.slice(i).trim() : "", tldr: tl, timing: timingFromFrontmatter(fm) });
+    out.push({ slug: d.name, title: fm.challenge ?? d.name, verified: fm.verified === "true", promoted: /\|\s*Status\s*\|\s*solved, human-promoted/i.test(body), status: fm.status ?? "", body: main.trim(), appendix: i >= 0 ? body.slice(i).trim() : "", tldr: tl, timing: timingFromFrontmatter(fm) });
   }
   return out;
 }
@@ -84,7 +84,7 @@ export function buildReport(i: StitchInput): { markdown: string; complete: boole
     if (role === "human") { if (!kindByChallenge.has(f.challenge)) kindByChallenge.set(f.challenge, "human"); }
     else kindByChallenge.set(f.challenge, "validator");
   }
-  const humanPromoted = (w: { slug: string; verified: boolean }) => w.verified && kindByChallenge.get(w.slug) === "human";
+  const humanPromoted = (w: { slug: string; verified: boolean; promoted?: boolean }) => w.verified && (!!w.promoted || kindByChallenge.get(w.slug) === "human");
   const summaryFile = path.join(i.ctfDir, slug(i.event), "_report-summary.md");
   const summary = fs.existsSync(summaryFile) ? parseFrontmatter(fs.readFileSync(summaryFile, "utf8")).body.trim() : "";
   const verified = ws.filter((w) => w.verified).length;
