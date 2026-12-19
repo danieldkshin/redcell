@@ -66,6 +66,14 @@ This writes `~/.redcell/<event>-<challenge>/config.json` with the allowlist (hos
 - `candidateCap` (> 0) bounds failed denied/INVALID-CODE candidate attempts per task and trips a breaker/escalation at the cap.
 - `heartbeatMs` (> 0) emits periodic broker heartbeat events for ~30s progress monitoring.
 
+### Canonical writeup path and report rebuild
+
+`redcell_write_writeup` writes the only canonical writeup at `44-ctf/<event>/<challenge>/writeup.md` (scratch `work/writeup.md` or `assets/writeup.md` copies are not authoritative). Replay is `44-ctf/<event>/<challenge>/replay.sh`. To rebuild the stitched event report after a run is killed/archived without starting a broker:
+
+```bash
+REDCELL_CTF_DIR=~/Documents/BrainLab/44-ctf bun bin/redcell-report.ts <event>-<challenge>
+```
+
 ### Write a good taskDescription
 This is the most important operator input. The captain and all specialists see it in every checkpoint. A weak brief = wasted attempts.
 

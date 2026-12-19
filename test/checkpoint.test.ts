@@ -78,3 +78,18 @@ test("subscribe over the socket delivers pushes to the extension", async () => {
   expect(lines.some((l) => l.includes('"push"') && l.includes("New task T1"))).toBe(true);
   c.destroy(); srv.close();
 });
+
+test("specialists can read-only inspect their assigned challenge after a lease is released", async () => {
+  const h = harness();
+  await h.assign("specialist-1", "web-1");
+  const a = h.artifacts.put("uid=0(root) pwned", { task_id: "T1", challenge: "web-1", role: "specialist-1" });
+  const f = await h.call("specialist-1", "post", { kind: "finding", body: { claim: "rce on web-1", evidence: [a] } });
+  await h.call("captain", "validate", { finding_id: f.finding_id, validator: "output_match", params: { artifact: a, pattern: "uid=0(root)" } });
+  await h.call("specialist-1", "complete_task", {});
+  const cp = (await h.call("specialist-1", "checkpoint", { challenge: "web-1" })).text as string;
+  expect(cp).toContain("## Verified findings");
+  expect(cp).toContain("rce on web-1");
+  const fallback = (await h.call("specialist-1", "checkpoint")).text as string;
+  expect(fallback).toContain("rce on web-1");
+  await expect(h.call("specialist-1", "checkpoint", { challenge: "other-challenge" })).rejects.toThrow();
+});

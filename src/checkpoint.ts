@@ -21,7 +21,14 @@ export function buildCheckpoint(store: Store, role: string, now: number, opts: {
   const q = <T>(sql: string, ...p: any[]) => store.db.query(sql).all(...p) as T[];
   const cls = roleClass(role);
   let challenges: string[] = [];
-  if (cls === "specialist") challenges = q<{ challenge: string }>("SELECT DISTINCT t.challenge FROM leases l JOIN tasks t ON t.task_id=l.task_id WHERE l.role=? AND l.state='active'", role).map((r) => r.challenge);
+  if (cls === "specialist") {
+    challenges = q<{ challenge: string }>("SELECT DISTINCT t.challenge FROM leases l JOIN tasks t ON t.task_id=l.task_id WHERE l.role=? AND l.state='active'", role).map((r) => r.challenge);
+    // Read-only visibility after a lease ends: let a specialist inspect the last challenge they were assigned (e.g. to read verified evidence/details).
+    if (!challenges.length) {
+      const last = q<{ challenge: string }>("SELECT challenge FROM tasks WHERE assignee=? ORDER BY created_seq DESC LIMIT 1", role);
+      if (last.length) challenges = [last[0].challenge];
+    }
+  }
   if (opts.challenge) challenges = [opts.challenge];
   const inScope = (c: string) => cls === "captain" && !opts.challenge ? true : challenges.includes(c);
   const lines: string[] = [];

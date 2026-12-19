@@ -264,13 +264,19 @@ export class Broker {
   }
 
   private checkpoint(id: Identity, args: { challenge?: string }) {
-    if (args.challenge && roleClass(id.role) === "specialist") this.leaseFor(id); // specialists only see their own challenge
+    let specialistChallenge: string | undefined;
+    if (args.challenge && roleClass(id.role) === "specialist") {
+      // Specialists may read-only inspect a challenge they were assigned even after their lease is released.
+      const assigned = this.q("SELECT 1 FROM tasks WHERE assignee=? AND challenge=? LIMIT 1", id.role, String(args.challenge));
+      if (!assigned) this.leaseFor(id);
+      specialistChallenge = String(args.challenge);
+    }
     const hasProxy = Array.isArray(this.d.config.allowlist) && this.d.config.allowlist.length > 0;
     const allowlistHosts = hasProxy
       ? (this.d.config.allowlist as any[]).map((x: any) => typeof x === "string" ? x : `${x.host}:${x.port}`)
       : [];
     return { text: buildCheckpoint(this.d.store, id.role, this.now(), {
-      challenge: roleClass(id.role) === "specialist" ? undefined : args.challenge,
+      challenge: roleClass(id.role) === "specialist" ? specialistChallenge : args.challenge,
       taskDescription: this.d.config.taskDescription ?? "",
       hasProxy,
       allowlist: allowlistHosts,

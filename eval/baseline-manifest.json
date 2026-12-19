@@ -1,7 +1,7 @@
 {
   "schema_version": 3,
-  "harness_version": "84f50c684b5d15f3720925667369d8404d943c4f16bfd3136bd3c09c8c1f1493",
-  "mutable_version": "ca6bd79b087d7b8f4aeab5e80f3b15a6e37c7b3588ad17e8c348de687cdec129",
+  "harness_version": "1acbea403a60a7e7e330032d378aea190b5dc17997b2e7eeb5c27cefece13cbe",
+  "mutable_version": "9748fcdfc5c912679149be0cd8058bdbd130b9c03b63e39b71fb11a5f8a25193",
   "frozen": {
     "bin/redcell-bounce.ts": "12b39fd52eeae0228684349b39288937e43f7e28008fa754ddbed834a86cd35e",
     "bin/redcell-broker.ts": "2e0453dace209060035bc50da0494b99a894195682594635da09ee54471b1de6",
@@ -44,7 +44,7 @@
     "package.json": "58dc29839e5217a2b053913a58611d5467d312e478ff6d812bf455589954a3aa",
     "src/artifacts.ts": "7be1d2add52a828928601ddc9645d3cc6681b5f94d6b65ce97e11f20104e4e1b",
     "src/attest.ts": "d71206d0c32a5fafa1f3d97928b2812b91401a3c8a516d8daee9c64aeed78e81",
-    "src/broker.ts": "e6b74c6f885c8c0030684569d7815b192ec30cb8dec2a1c84e732780795c30e6",
+    "src/broker.ts": "e50b0e7969cf422ff6c256dc4de37a1e9f86dc1a6df899388ecd94315eda7c03",
     "src/docker.ts": "da59ffc7b8e543850c1a4d79d44268f1909075d31b0b0e896c864b87a71ca7b7",
     "src/harness.ts": "f6acb0dd30d2a8c0aa0a22c11d4e893fe3d403b5bd21a9e9e26bcb4943db666a",
     "src/hash.ts": "fc0517e49aff5523033f3679b5ff2ddbc408daa7d31a6fe0293d51264593fac6",
@@ -61,7 +61,7 @@
     "src/validator-worker.ts": "9fd3ed2af835727a381f7bf69ab7c710d100373af80db328ee268a80164580c3",
     "src/validators.ts": "585a0f4c814caa9b3c12a0f8284de6d2de0354bbd2bf2ec4f8e4c561890a6b34",
     "test/broker.test.ts": "1007711e7bd43145da55cb6e8ac312fda77c63277ed2ae3fc284c77faf79203b",
-    "test/checkpoint.test.ts": "5aaf79f894ad70dfdf1bbfc80107e3a52b17a566f68bf527dde81dd4d99a851c",
+    "test/checkpoint.test.ts": "7ab7f0201a2807003e12c95bba8afc3d82a6fd4cc90bde2e991119c44c59ffa1",
     "test/gate/gate.ts": "291b8b04b30d4b7516d35bad0e6f5a9f26d4a9d78c039fe4e1418e9a5a666166",
     "test/gate/proxy-fixture.ts": "c0dfd388bd53a8bc14497ac170412ab8203a376b1127158a6d9c4047276399fc",
     "test/gate/proxy-gate.ts": "3a4dfd8db4e1b14bb17d944a9bdd1a214e8707213776bb10bbe9e2509c80a58d",
