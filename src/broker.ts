@@ -752,7 +752,7 @@ export class Broker {
             this.run("UPDATE leases SET state='released' WHERE task_id=?", l.task_id);
             this.emit(BROKER, f.challenge, "task_state", { task_id: l.task_id, state: "abandoned", reason: `goal_verified: stopped remaining branch after finding #${f.id}` });
             this.emit(BROKER, f.challenge, "lease", { task_id: l.task_id, role: l.role, state: "released", reason: "goal_verified" });
-            this.push([l.role], "goal", `Goal verified on "${f.challenge}" (finding #${f.id}); your task ${l.task_id} was stopped automatically. Do not continue target work.`, seq);
+            this.push([l.role], "goal", `Goal verified on "${f.challenge}" (finding #${f.id}); your task ${l.task_id} was stopped automatically. Do not continue target work; post one short handoff note with artifacts/keys/next step if unfinished, then stop.`, seq);
           }
           this.push(["captain", "specialist-1", "specialist-2", "scribe"], "goal", `Goal verified on "${f.challenge}" (finding #${f.id}). Stop further target work; finish the canonical writeup/replay/report.`, seq);
         }
@@ -792,6 +792,8 @@ export class Broker {
           findings_verified: this.q<{ n: number }>("SELECT COUNT(*) AS n FROM findings WHERE state='verified'")?.n ?? 0,
           findings_unverified: this.q<{ n: number }>("SELECT COUNT(*) AS n FROM findings WHERE state='unverified'")?.n ?? 0,
           escalations: this.q<{ n: number }>("SELECT COUNT(*) AS n FROM events WHERE kind IN ('escalation','escalate')")?.n ?? 0,
+          last_finding: (() => { const f = this.q<{ id: number; state: string }>("SELECT id, state FROM findings ORDER BY id DESC LIMIT 1"); return f ? `${f.id}:${f.state}` : null; })(),
+          attempts_total: this.q<{ n: number }>("SELECT COALESCE(SUM(attempts),0) AS n FROM tasks")?.n ?? 0,
         };
         this.emit(BROKER, "none", "state_change", { what: "heartbeat", detail: JSON.stringify(summary) });
       }
@@ -850,6 +852,25 @@ export class Broker {
     try { result = await this.d.executor.killAll(); } catch (e: any) { result.failed.push(String(e?.message ?? e)); }
     if (!alreadyKilled) this.d.store.tx(() => this.emit(BROKER, "none", "kill", { by, detail: result }));
     return result;
+  }
+
+  /** Human/operator goal confirmation: first-class event for cases where the regex missed a real completion sentinel. */
+  adminConfirmGoal(reason: string): any {
+    const challenge = this.d.config.challenge?.trim();
+    if (!challenge) throw new BrokerError("bad_args", "config.challenge is not set");
+    const finding = this.q<{ id: number }>("SELECT id FROM findings WHERE challenge=? AND state='verified' ORDER BY id DESC LIMIT 1", challenge);
+    if (!finding) throw new BrokerError("bad_ref", `no verified finding on ${challenge} to confirm`);
+    const seq = this.d.store.tx(() => {
+      const s = this.emit({ role: "human", model: "human" }, challenge, "validation", { finding_id: finding.id, validator: "human", result: "pass", receipt: { reason: String(reason || "human confirmed goal") } } as any);
+      const key = `goal_verified:${challenge}`;
+      if (!this.d.store.getMeta(key)) {
+        this.d.store.setMeta(key, String(s));
+        this.emit(BROKER, challenge, "state_change", { what: "goal_verified", detail: `human-confirmed:${finding.id}` });
+      }
+      return s;
+    });
+    this.push(["scribe", "captain"], "goal", `Human confirmed goal for "${challenge}" on finding #${finding.id}: ${String(reason || "operator check confirmed")}. Regenerate/verify writeup and report.`, seq);
+    return { seq, finding_id: finding.id, goal_verified: true };
   }
 
   adminNote(text: string): any {

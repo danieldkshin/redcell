@@ -18,3 +18,7 @@ Reusable, non-target-specific helpers recovered from the Holiday Portal 2026 sol
 5. If the game uses WebSocket signaling/protocol, use `ws_protobuf.py` helpers to speak frames directly and verify claims against server responses; never assume an archived protocol theory (e.g. old WebRTC/SDP notes) without checking the current client.
 
 Scripts require Python 3; the sandbox image includes `zstandard` (via the existing Python image) and the toolkit is mounted at `/opt/redcell-tools/godot`.
+
+## Custom Godot fork notes (Holiday Hack Z 2026)
+
+The HHZ web build used a custom Godot fork (`HHZ-Tournament.pck` magic `IXHR`, v3, flags=3): the directory was encrypted with AES-256-CFB (key derived in the WASM loader), and `.gdc` payloads used a custom CDLX wrapper (SplitMix64 keystream XOR + zstd + token stream). `parse_gdc.py`/`decompile_gdc.py` handle standard Godot `GDSC`; for custom forks, locate the key/stream transform in the WASM and adapt the wrapper before using the token parser. The HHZ canonical writeup/assets (`holiday-hack-z/assets/replay_solve.py`, `hacked_final_save.json`, `evidence_final_session.json`, `evidence_final_battle.json`) document the save-HMAC path (HMAC key from `statemanagers.pck`). Do not assume archived protocol/format theory is current; verify against the extracted client.

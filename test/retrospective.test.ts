@@ -11,6 +11,7 @@ test("preflight brief gate requires full context, goal pattern, reviewed media, 
     allowlist: [{ host: "snackey.example", port: 443 }] as any,
     taskDescription: "Challenge: 5n4ck3y. Full challenge description and ticket text. Target: https://snackey.example/?id=12345678-1234-1234-1234-123456789abc with maintenance console details.",
     goalPattern: '"action":"vend"',
+    goalSamples: [{ text: '{"action":"vend"}', expect: true }, { text: '{"action":"flag"}', expect: false }],
     mediaReviewed: true,
     candidateCap: 5,
     heartbeatMs: 30000,
@@ -100,5 +101,26 @@ test("goal verification auto-stops other active branches on the same challenge",
   const events = h.store.events().map((e) => ({ ...e, b: JSON.parse(e.body) }));
   expect(events.some((e) => e.kind === "task_state" && e.b.task_id === t1 && /goal_verified/.test(e.b.reason))).toBe(true);
   expect(events.some((e) => e.kind === "state_change" && e.b.what === "goal_verified")).toBe(true);
+  fs.rmSync(dir, { recursive: true });
+});
+
+test("human confirm-goal is a first-class event and unblocks a missed goalPattern", async () => {
+  const dir = fs.mkdtempSync("/tmp/rc-retro-");
+  const h = harness({ ctfDir: dir, event: "hh-test", challenge: "web-1", goalPattern: '"never-matches"' });
+  await h.assign("specialist-1", "web-1");
+  const r = await h.call("specialist-1", "exec", { command: "curl goal" });
+  const f = await h.call("specialist-1", "post", { kind: "finding", body: { claim: "goal achieved", evidence: [r.artifact] } });
+  await h.call("captain", "validate", { finding_id: f.finding_id, validator: "output_match", params: { artifact: r.artifact, pattern: "out:curl" } });
+  await h.call("scribe", "history", { challenge: "web-1", limit: 200 });
+  const w1 = await h.call("scribe", "write_writeup", { challenge: "web-1", markdown: goodWriteup(r.artifact, { tldr: "Not solved: regex missed goal." }) });
+  expect(w1.verified).toBe(false);
+  const c = h.broker.adminConfirmGoal("user confirmed green checkmark");
+  expect(c.goal_verified).toBe(true);
+  await h.call("scribe", "history", { challenge: "web-1", limit: 200 });
+  const w2 = await h.call("scribe", "write_writeup", { challenge: "web-1", markdown: goodWriteup(r.artifact) });
+  expect(w2.verified).toBe(true);
+  const events = h.store.events().map((e) => ({ ...e, b: JSON.parse(e.body) }));
+  expect(events.some((e) => e.role === "human" && e.kind === "validation" && /green checkmark/.test(String(e.b.receipt?.reason)))).toBe(true);
+  expect(events.some((e) => e.kind === "state_change" && e.b.what === "goal_verified" && /human-confirmed/.test(e.b.detail))).toBe(true);
   fs.rmSync(dir, { recursive: true });
 });

@@ -60,7 +60,7 @@ This writes `~/.redcell/<event>-<challenge>/config.json` with the allowlist (hos
 `redcell-launch` refuses to start unless the operator preflight passes (`preflightBriefIssues` in `src/config.ts`):
 - `challenge` must be set to the configured canonical challenge slug (this is pinned on every task/writeup; URL query names cannot mint new challenges).
 - `taskDescription` must contain the full challenge description/ticket text (at least 80 chars), name the configured challenge slug, and include every allowlisted target host (e.g. both the machine and the maintenance console).
-- `goalPattern` (plus optional `goalPatternMode`: `substring`/`regex`, and optional `goalRejectPattern`) must describe the actual win condition artifact (e.g. `"action":"vend"`). Only a goal-level validation can mark a challenge verified/solved; sub-claim validations stay notes/leads.
+- `goalPattern` (plus optional `goalPatternMode`: `substring`/`regex`, optional `goalRejectPattern`, and `goalSamples`: at least one positive `{text,expect:true}` and one negative `{text,expect:false}` completion response sample) must describe the actual win condition artifact (e.g. `"action":"vend"` or `"hhc_completion": "accepted"`). Preflight self-tests the regex against the samples and fails closed on mismatch. Only a goal-level validation can mark a challenge verified/solved; sub-claim validations stay notes/leads. If a human later confirms the green checkmark after a missed pattern, log a first-class `redcell-human <run> confirm-goal "<reason>"` event, then regenerate writeup/report.
 - `mediaReviewed` must be `true`: transcribe screenshots/images into `taskDescription` first. Use `bun bin/redcell-ocr.ts <image-path> [...]` (local tesseract in the `redcell-sandbox:local` image; no external API) and paste the text into the brief; if OCR is inadequate, ask the user for text or use a vision tool. Roles can run `tesseract <file> stdout` inside the sandbox for downloaded image assets; if still unreadable or missing context they must call `redcell_escalate` and wait; don't OCR-hack or guess.
 - `candidateCap` (> 0) bounds failed denied/INVALID-CODE candidate attempts per task and trips a breaker/escalation at the cap.
 - `heartbeatMs` (> 0) emits periodic broker heartbeat events for ~30s progress monitoring.
@@ -179,6 +179,12 @@ PYEOF
 ```bash
 redcell-human <run> note "relayed console URL from user; told team to stop blind guesses"
 ```
+
+### Confirm a goal after human green checkmark (regex missed sentinel)
+```bash
+redcell-human <run> confirm-goal "user confirmed green checkmark; hhc_completion=accepted"
+```
+This records a human validation event, sets `goal_verified`, and notifies the scribe/captain to regenerate the writeup/report — do not hand-edit writeup markdown or summary to flip verified status.
 
 ### Approve / reject a specialist's out-of-scope request
 When a specialist tries a command outside the allowlist, they post an `approval-request`. The captain usually handles these; escalations come to you.

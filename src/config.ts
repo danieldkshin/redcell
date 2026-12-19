@@ -28,7 +28,9 @@ export interface Config {
   taskDescription?: string; // optional free-text brief shown to the captain in its first checkpoint
   goalPattern?: string; // expected goal response/artifact substring or regex; gates challenge completion
   goalPatternMode?: "substring" | "regex";
-  goalRejectPattern?: string; // optional contradictory-evidence pattern; blocks goal completion
+  goalSamples?: { text: string; expect: boolean }[];
+  goalRejectPattern?: string;
+  appendixCommandLimit?: number; // optional contradictory-evidence pattern; blocks goal completion
   mediaReviewed?: boolean; // operator confirmed screenshots/media were transcribed or none exist
   candidateCap?: number; // cap failed candidate/deny attempts per task; 0 disables
   heartbeatMs?: number; // emit periodic broker progress heartbeat events; 0 disables
@@ -83,7 +85,9 @@ export function defaultConfig(event: string): Config {
     taskDescription: "",
     goalPattern: "",
     goalPatternMode: "substring",
+    goalSamples: [],
     goalRejectPattern: "",
+    appendixCommandLimit: 200,
     mediaReviewed: false,
     candidateCap: 0,
     heartbeatMs: 0,
@@ -113,6 +117,20 @@ export function preflightBriefIssues(cfg: Config, opts: BriefPreflightOptions = 
   }
   if (!cfg.goalPattern?.trim()) issues.push("goalPattern is missing: set the expected challenge win response/flag substring (or regex), e.g. \"action\":\"vend\"");
   if (cfg.goalPatternMode !== undefined && cfg.goalPatternMode !== "substring" && cfg.goalPatternMode !== "regex") issues.push("goalPatternMode must be substring or regex");
+  if (cfg.goalPattern?.trim()) {
+    const samples = Array.isArray(cfg.goalSamples) ? cfg.goalSamples : [];
+    if (!samples.some((x) => x.expect) || !samples.some((x) => !x.expect)) {
+      issues.push("goalSamples must include at least one positive (expect:true) and one negative (expect:false) completion response sample");
+    } else {
+      for (const sample of samples) {
+        let matched = false;
+        try {
+          matched = (cfg.goalPatternMode ?? "substring") === "regex" ? new RegExp(cfg.goalPattern).test(sample.text) : sample.text.includes(cfg.goalPattern);
+        } catch { issues.push("goalPattern is not a valid regular expression"); break; }
+        if (matched !== !!sample.expect) issues.push(`goalPattern self-test failed on ${sample.expect ? "positive" : "negative"} sample: ${sample.text.slice(0, 80)}`);
+      }
+    }
+  }
   if (cfg.mediaReviewed !== true) issues.push("mediaReviewed is not true: transcribe any screenshot/image into taskDescription (or ask for an OCR/vision tool), then set mediaReviewed=true");
   if (!(Number(cfg.candidateCap) > 0)) issues.push("candidateCap must be > 0: cap blind failed candidate attempts per task");
   if (!(Number(cfg.heartbeatMs) > 0)) issues.push("heartbeatMs must be > 0: emit periodic progress heartbeats for operator monitoring");

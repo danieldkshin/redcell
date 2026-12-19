@@ -187,9 +187,11 @@ export function buildAppendices(store: Store, cfg: Config, challenge: string): s
   out.push("", "## Appendix B: Command log", "", "Every command the broker dispatched for this challenge, verbatim (very long commands are truncated and marked). Commands after the first goal validation are marked [post-solve].", "", "```text");
   const attempts = new Map<string, any>();
   for (const e of evs) if (e.kind === "attempt") attempts.set(e.b.dispatch_id, e.b);
+  const allDispatches = evs.filter((e) => e.kind === "dispatch");
+  const limit = Number(cfg.appendixCommandLimit ?? 200);
+  const shownDispatches = limit > 0 ? allDispatches.slice(0, limit) : allDispatches;
   let n = 0;
-  for (const e of evs) {
-    if (e.kind !== "dispatch") continue;
+  for (const e of shownDispatches) {
     n++;
     const a = attempts.get(e.b.dispatch_id);
     const res = a ? (a.state === "completed" ? `exit ${a.exit} artifact ${String(a.result_artifact ?? "").slice(0, 12)}` : a.state.toUpperCase()) : "NO RESULT RECORDED";
@@ -197,6 +199,7 @@ export function buildAppendices(store: Store, cfg: Config, challenge: string): s
     out.push(`#${e.seq} ${tail}${new Date(e.ts).toISOString()} ${e.b.task_id} ${e.b.kind ?? "exec"} [${res}]`, `  $ ${clip(String(e.b.command), 400)}`);
   }
   if (n === 0) out.push("(no commands dispatched)");
+  if (allDispatches.length > shownDispatches.length) out.push(`... ${allDispatches.length - shownDispatches.length} more commands omitted from this appendix (limit ${limit}); full log in events.jsonl and the broker DB.`);
   out.push("```");
 
   const count = (kind: string, f: (b: any) => boolean = () => true) => evs.filter((e) => e.kind === kind && f(e.b)).length;
