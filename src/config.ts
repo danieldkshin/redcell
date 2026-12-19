@@ -87,7 +87,7 @@ export function defaultConfig(event: string): Config {
     goalPatternMode: "substring",
     goalSamples: [],
     goalRejectPattern: "",
-    appendixCommandLimit: 200,
+    appendixCommandLimit: 80,
     mediaReviewed: false,
     candidateCap: 0,
     heartbeatMs: 0,

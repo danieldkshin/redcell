@@ -1,7 +1,7 @@
 {
   "schema_version": 3,
-  "harness_version": "4cbf8c629cee2fb2ceef7a9bc98c64139bcfedceecfb4c0ca842a9922235e6c7",
-  "mutable_version": "31ea434d9fea08381a7adb2ae5872253ef6368870f73942089e435470620159d",
+  "harness_version": "bd4ce2f995a9462b454b7dccd1b68ca24dc046fb44ebc3ff1a4b58b5d4dba595",
+  "mutable_version": "4badb2b9fa018b78c9ee6825958e896239dfca505e1fb8f157c16405f0760807",
   "frozen": {
     "bin/redcell-bounce.ts": "12b39fd52eeae0228684349b39288937e43f7e28008fa754ddbed834a86cd35e",
     "bin/redcell-broker.ts": "2e0453dace209060035bc50da0494b99a894195682594635da09ee54471b1de6",
@@ -19,6 +19,7 @@
     "bin/redcell-sandbox.ts": "b1f46f2c3b5bb280f0691f6a39c8fe3fe6c663ddda9638ad211dd44e5f4a001c",
     "bin/redcell-status.ts": "3c7530f96d42fde18c51a768027e2850fb019b41ebc929d8ddab68a68b1bc8d7",
     "bin/redcell-tail.ts": "75c006241ec6d86cf5ad166415dee9e5adbda1e749da7f60a795261df66f681f",
+    "bin/redcell-video-ocr.ts": "4a4c06c410639cf146d0141bee83f5685dfdd35b1c2e4c35437b93ffdbe25548",
     "bun.lock": "fcc69698aadc6e72b1c58da5ab2ba2caed070fd35b2a6659c5a57c57ffed09f6",
     "docs/orchestration-chapter.md": "723246b2eaf56581ff60fa1b78860eb58c9fa034ebd25d68c49136924b867c55",
     "eval/baseline.ts": "d9d7403af2abbb2d4c8e12007d3e70ed98479fdee8379e87a5cea95e0f605089",

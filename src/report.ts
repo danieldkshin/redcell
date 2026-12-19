@@ -188,7 +188,7 @@ export function buildAppendices(store: Store, cfg: Config, challenge: string): s
   const attempts = new Map<string, any>();
   for (const e of evs) if (e.kind === "attempt") attempts.set(e.b.dispatch_id, e.b);
   const allDispatches = evs.filter((e) => e.kind === "dispatch");
-  const limit = Number(cfg.appendixCommandLimit ?? 200);
+  const limit = Number(cfg.appendixCommandLimit ?? 80);
   const shownDispatches = limit > 0 ? allDispatches.slice(0, limit) : allDispatches;
   let n = 0;
   for (const e of shownDispatches) {
