@@ -744,6 +744,17 @@ export class Broker {
         if (goal.verified && !this.d.store.getMeta(`goal_verified:${f.challenge}`)) {
           this.d.store.setMeta(`goal_verified:${f.challenge}`, String(seq));
           this.emit(BROKER, f.challenge, "state_change", { what: "goal_verified", detail: `finding:${f.id}` });
+          // Goal reached: stop other active branches on this challenge so parallel work does not keep burning attempts.
+          const ownerTasks = new Set(this.all<{ task_id: string }>("SELECT l.task_id FROM leases l JOIN tasks t ON t.task_id=l.task_id WHERE l.state='active' AND t.challenge=? AND l.role=?", f.challenge, f.role).map((x) => x.task_id));
+          for (const l of this.all<{ task_id: string; role: string }>("SELECT l.task_id, l.role FROM leases l JOIN tasks t ON t.task_id=l.task_id WHERE l.state='active' AND t.challenge=?", f.challenge)) {
+            if (ownerTasks.has(l.task_id)) continue;
+            this.run("UPDATE tasks SET state='abandoned' WHERE task_id=?", l.task_id);
+            this.run("UPDATE leases SET state='released' WHERE task_id=?", l.task_id);
+            this.emit(BROKER, f.challenge, "task_state", { task_id: l.task_id, state: "abandoned", reason: `goal_verified: stopped remaining branch after finding #${f.id}` });
+            this.emit(BROKER, f.challenge, "lease", { task_id: l.task_id, role: l.role, state: "released", reason: "goal_verified" });
+            this.push([l.role], "goal", `Goal verified on "${f.challenge}" (finding #${f.id}); your task ${l.task_id} was stopped automatically. Do not continue target work.`, seq);
+          }
+          this.push(["captain", "specialist-1", "specialist-2", "scribe"], "goal", `Goal verified on "${f.challenge}" (finding #${f.id}). Stop further target work; finish the canonical writeup/replay/report.`, seq);
         }
       }
       this.push([f.role, "captain"], "validation", `Validator ${validator} on finding #${f.id}: ${result}.`, seq);

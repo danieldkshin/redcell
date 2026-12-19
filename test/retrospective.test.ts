@@ -84,3 +84,21 @@ test("escalations, operator notes/progress, heartbeat, candidate cap, and total-
   expect(text).toContain("| Total wall (first launch) | 1.8 min |");
   fs.rmSync(dir, { recursive: true });
 });
+
+test("goal verification auto-stops other active branches on the same challenge", async () => {
+  const dir = fs.mkdtempSync("/tmp/rc-retro-");
+  const h = harness({ ctfDir: dir, event: "hh-test", goalPattern: '"action":"vend"' });
+  const t1 = await h.assign("specialist-1", "web-1");
+  const t2 = await h.assign("specialist-2", "web-1");
+  h.executor.respond = () => ({ stdout: '{"ok":true,"action":"vend"}', stderr: "", exit: 0, timedOut: false });
+  const r = await h.call("specialist-2", "exec", { task_id: t2, command: "curl vend" });
+  const f = await h.call("specialist-2", "post", { kind: "finding", body: { claim: "vend achieved", evidence: [r.artifact] } });
+  await h.call("captain", "validate", { finding_id: f.finding_id, validator: "output_match", params: { artifact: r.artifact, pattern: '"action":"vend"' } });
+  const tasks = h.broker.adminStatus().tasks as any[];
+  expect(tasks.find((t) => t.task_id === t1).state).toBe("abandoned");
+  expect(tasks.find((t) => t.task_id === t2).state).toBe("leased");
+  const events = h.store.events().map((e) => ({ ...e, b: JSON.parse(e.body) }));
+  expect(events.some((e) => e.kind === "task_state" && e.b.task_id === t1 && /goal_verified/.test(e.b.reason))).toBe(true);
+  expect(events.some((e) => e.kind === "state_change" && e.b.what === "goal_verified")).toBe(true);
+  fs.rmSync(dir, { recursive: true });
+});

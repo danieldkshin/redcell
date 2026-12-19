@@ -275,3 +275,18 @@ Common patterns:
 | `taskDescription` | Free-text brief shown to all roles in every checkpoint. The most important operator input |
 | `submissionAccept` | String the server returns on a correct flag submission — used by the validator. Leave empty if unknown |
 | `secrets` | Strings redacted from writeups (API keys, passwords). Add anything sensitive the specialists discover |
+
+---
+
+## 7. Post-challenge retrospective (mandatory)
+
+After every challenge (solved or abandoned), before moving on:
+1. Stop/kill the run cleanly; verify canonical writeup/replay/events/report/tracker are restored and superseded attempts are under `_archive/` (never delete evidence).
+2. Discuss with the standing team (captain, specialist-1, specialist-2, scribe): what went well, what went wrong, concrete fixes, top priorities/disagreements.
+3. Document: create/append a vault `99-ai/to-review/` retrospective note and update the event tracker/README + `docs/lessons.md` (redcell-specific lessons stay in repo `docs/lessons.md`, not vault general lessons).
+4. Fix/improve: apply concrete harness/doc/tooling fixes from the retrospective in the repo (tests + baseline + commit/push), or explicitly queue them with an owner and reason.
+5. Verify: 72+ tests, tsc, gate/eval as applicable; update vault improvements log.
+
+Reporting snapshot rule: `_versions/<timestamp>-report.md` is the report **as it existed when the next build superseded it**; timestamp is the supersede time, content can be older. Always read canonical `report.md`; don't publish from a `_versions/` snapshot.
+
+Godot targets: use `tools/godot/` (PCK chunk extractor + tokenized GDScript decompiler + WS/protobuf helpers; also at `/opt/redcell-tools/godot` in the sandbox).

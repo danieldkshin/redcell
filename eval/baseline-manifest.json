@@ -1,7 +1,7 @@
 {
   "schema_version": 3,
-  "harness_version": "e16c663c8b2a56438e331c47273e8b96bc8ed3cfe3723b6fc2dfefb7c9e32235",
-  "mutable_version": "0c16cd60560c23a2df7ec9ea0a9383d4f75c86b585be6c822b63c450dd05079d",
+  "harness_version": "70be60ac46c2cc492e1c43a0911a9aac2159c23e75073d3cb94458e280c0ace2",
+  "mutable_version": "9b0bd9ee3023cf0656fdb72517ec4340f3f627a41ebb12e8f31362967ccbb6bb",
   "frozen": {
     "bin/redcell-bounce.ts": "12b39fd52eeae0228684349b39288937e43f7e28008fa754ddbed834a86cd35e",
     "bin/redcell-broker.ts": "2e0453dace209060035bc50da0494b99a894195682594635da09ee54471b1de6",
@@ -43,7 +43,7 @@
     "package.json": "58dc29839e5217a2b053913a58611d5467d312e478ff6d812bf455589954a3aa",
     "src/artifacts.ts": "7be1d2add52a828928601ddc9645d3cc6681b5f94d6b65ce97e11f20104e4e1b",
     "src/attest.ts": "d71206d0c32a5fafa1f3d97928b2812b91401a3c8a516d8daee9c64aeed78e81",
-    "src/broker.ts": "2fd244e13ab544b4910d38d49ffbb4bc5bcd473472c55b3fb664d952bbd0f61a",
+    "src/broker.ts": "e98d253a0aafeadd2f8fc28e21807caf29e7c0db0f730484b2888ac42ea62d42",
     "src/docker.ts": "da59ffc7b8e543850c1a4d79d44268f1909075d31b0b0e896c864b87a71ca7b7",
     "src/harness.ts": "f6acb0dd30d2a8c0aa0a22c11d4e893fe3d403b5bd21a9e9e26bcb4943db666a",
     "src/hash.ts": "fc0517e49aff5523033f3679b5ff2ddbc408daa7d31a6fe0293d51264593fac6",
@@ -71,7 +71,7 @@
     "test/p0.test.ts": "0897e75d76e3427c5ce7e3ae810f5450d786f569dfec2a5805a0aac3eb3aa506",
     "test/proxy.test.ts": "4b929cd4ec0f925dd5f96a0ca3c251c26d58009bc27b4f5c05315a0baae51d32",
     "test/report.test.ts": "af376750278b0a50afd4c5c43b5fa52160e631ee4c298497eb6ad2531c4e196b",
-    "test/retrospective.test.ts": "35c7a8a96c1b4854900af2e5f16d70babdd2e6a6f57aeec9302537f3cb7e9c38",
+    "test/retrospective.test.ts": "97f67af5e9b4bedcd90f94a9cdd9ece755c81f99879bd43d5096da9d9fada07f",
     "test/server.test.ts": "4eb22981c2a5f4840d1e3e12ce4884f2dbfaf525ac7ef986f1c1108d8f2b10b4",
     "test/stitch.test.ts": "30d0474c0703271d2b8e75a8036b9ac9738457a6eba2407318e13bac71e045b8",
     "test/store.test.ts": "f27bb91e90b75a8da8d416752316a03022fed1a727afb3918d328d46ef960d23",

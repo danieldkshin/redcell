@@ -182,7 +182,9 @@ export function buildAppendices(store: Store, cfg: Config, challenge: string): s
     out.push(`| #${f.id} | ${f.state} | ${clip(String(f.claim).replace(/\|/g, "/"), 140)} | ${last} | ${(JSON.parse(f.evidence) as string[]).map((h) => h.slice(0, 12)).join(", ")} |`);
   }
 
-  out.push("", "## Appendix B: Command log", "", "Every command the broker dispatched for this challenge, verbatim (very long commands are truncated and marked).", "", "```text");
+  const timing = computeChallengeTiming(store, challenge, { firstStartedAt: cfg.firstLaunchedAt });
+  const solvedAt = timing.solved_at;
+  out.push("", "## Appendix B: Command log", "", "Every command the broker dispatched for this challenge, verbatim (very long commands are truncated and marked). Commands after the first goal validation are marked [post-solve].", "", "```text");
   const attempts = new Map<string, any>();
   for (const e of evs) if (e.kind === "attempt") attempts.set(e.b.dispatch_id, e.b);
   let n = 0;
@@ -191,7 +193,8 @@ export function buildAppendices(store: Store, cfg: Config, challenge: string): s
     n++;
     const a = attempts.get(e.b.dispatch_id);
     const res = a ? (a.state === "completed" ? `exit ${a.exit} artifact ${String(a.result_artifact ?? "").slice(0, 12)}` : a.state.toUpperCase()) : "NO RESULT RECORDED";
-    out.push(`#${e.seq} ${new Date(e.ts).toISOString()} ${e.b.task_id} ${e.b.kind ?? "exec"} [${res}]`, `  $ ${clip(String(e.b.command), 400)}`);
+    const tail = solvedAt !== undefined && e.ts > solvedAt ? "[post-solve] " : "";
+    out.push(`#${e.seq} ${tail}${new Date(e.ts).toISOString()} ${e.b.task_id} ${e.b.kind ?? "exec"} [${res}]`, `  $ ${clip(String(e.b.command), 400)}`);
   }
   if (n === 0) out.push("(no commands dispatched)");
   out.push("```");
@@ -201,13 +204,12 @@ export function buildAppendices(store: Store, cfg: Config, challenge: string): s
   out.push("", "## Appendix C: AI orchestration record", "", "| Item | Value |", "|---|---|");
   out.push(`| Roles and models | ${cfg.roles.map((r) => `${r.role} (${r.model})`).join(", ")} |`);
   out.push(`| Window | ${first ? new Date(first).toISOString() : "n/a"} to ${last ? new Date(last).toISOString() : "n/a"} |`);
-  const timing = computeChallengeTiming(store, challenge, { firstStartedAt: cfg.firstLaunchedAt });
   out.push(`| Time to solve | ${timing.time_to_solve_ms !== undefined ? `${formatDurationMs(timing.time_to_solve_ms)} (${timing.time_to_solve_ms} ms)` : "n/a (not verified)"} |`);
   if (timing.total_wall_ms !== undefined) out.push(`| Total wall (first launch → solved) | ${formatDurationMs(timing.total_wall_ms)} (${timing.total_wall_ms} ms) |`);
   out.push(`| Timing source | ${timing.timing_source} |`);
   const telemetry = computeRunTelemetry(store);
   out.push(`| Operator interventions / escalations | ${telemetry.operator_interventions} / ${telemetry.escalations} |`);
-  out.push(`| Duplicate findings suppressed / media stops | ${telemetry.duplicates_suppressed} / ${telemetry.media_stops} |`);
+  out.push(`| Duplicate findings suppressed / media stops / heartbeats | ${telemetry.duplicates_suppressed} / ${telemetry.media_stops} / ${telemetry.heartbeats} |`);
   out.push(`| Commands dispatched / completed / uncertain | ${count("dispatch")} / ${count("attempt", (b) => b.state === "completed")} / ${count("attempt", (b) => b.state === "uncertain")} |`);
   out.push(`| Validator runs: pass / fail / inconclusive | ${count("validation", (b) => b.result === "pass")} / ${count("validation", (b) => b.result === "fail")} / ${count("validation", (b) => b.result === "inconclusive")} |`);
   out.push(`| Loop-breaker trips / escalations | ${count("breaker")} / ${count("escalate")} |`);

@@ -58,7 +58,7 @@ export function writeWriteup(i: WriteupInput): { path: string } {
     if (t.total_wall_ms !== undefined) fmLines.push(`total_wall_ms: ${t.total_wall_ms}`);
     fmLines.push(`timing_source: ${t.timing_source}`);
   }
-  fmLines.push("provenance: \"written by the redcell scribe from the broker history; review before relying on it\"", "tags: [ctf, redcell]", "---", "");
+  fmLines.push("provenance: \"broker-stamped auto-draft from scribe prose; validator-verified status; review before relying on it\"", "tags: [ctf, redcell]", "---", "");
   const fm = fmLines.join("\n");
   const timingRows: string[] = [];
   if (i.timing) {
