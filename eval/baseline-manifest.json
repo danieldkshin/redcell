@@ -1,6 +1,6 @@
 {
   "schema_version": 3,
-  "harness_version": "1acbea403a60a7e7e330032d378aea190b5dc17997b2e7eeb5c27cefece13cbe",
+  "harness_version": "3d2ebc02745537e7c832438f1e7905ece7d9db4ea3e361bd6f85854ecebf1894",
   "mutable_version": "9748fcdfc5c912679149be0cd8058bdbd130b9c03b63e39b71fb11a5f8a25193",
   "frozen": {
     "bin/redcell-bounce.ts": "12b39fd52eeae0228684349b39288937e43f7e28008fa754ddbed834a86cd35e",
@@ -60,7 +60,7 @@
     "src/types.ts": "fc816bb7428000cb490fd6e7f2fe19a1be07b823f61a2342e5fa29208ca61441",
     "src/validator-worker.ts": "9fd3ed2af835727a381f7bf69ab7c710d100373af80db328ee268a80164580c3",
     "src/validators.ts": "585a0f4c814caa9b3c12a0f8284de6d2de0354bbd2bf2ec4f8e4c561890a6b34",
-    "test/broker.test.ts": "1007711e7bd43145da55cb6e8ac312fda77c63277ed2ae3fc284c77faf79203b",
+    "test/broker.test.ts": "ae1c11b3a45a8a74d4fe3831803c92856e5956f22ea5da030f501f3075c15c8b",
     "test/checkpoint.test.ts": "7ab7f0201a2807003e12c95bba8afc3d82a6fd4cc90bde2e991119c44c59ffa1",
     "test/gate/gate.ts": "291b8b04b30d4b7516d35bad0e6f5a9f26d4a9d78c039fe4e1418e9a5a666166",
     "test/gate/proxy-fixture.ts": "c0dfd388bd53a8bc14497ac170412ab8203a376b1127158a6d9c4047276399fc",
