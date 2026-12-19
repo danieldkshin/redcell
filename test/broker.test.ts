@@ -50,9 +50,9 @@ test("A1: a role cannot forge verified; verified only through a passing validato
 });
 
 test("regex validator is bounded by a timeout (catastrophic pattern)", async () => {
-  const h = harness({ validatorTimeoutMs: 300 });
+  const h = harness({ validatorTimeoutMs: 100 });
   await h.assign();
-  const art = h.artifacts.put("a".repeat(400) + "!", { task_id: "T1", challenge: "c1", role: "x" });
+  const art = h.artifacts.put("a".repeat(40) + "!", { task_id: "T1", challenge: "c1", role: "x" });
   const f = await h.call("specialist-1", "post", { kind: "finding", body: { claim: "c", evidence: [art] } });
   const t0 = Date.now();
   const v = await h.call("captain", "validate", { finding_id: f.finding_id, validator: "output_match", params: { artifact: art, pattern: "^(a+)+$", mode: "regex" } });
