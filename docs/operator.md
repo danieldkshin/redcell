@@ -61,7 +61,7 @@ This writes `~/.redcell/<event>-<challenge>/config.json` with the allowlist (hos
 - `challenge` must be set to the configured canonical challenge slug (this is pinned on every task/writeup; URL query names cannot mint new challenges).
 - `taskDescription` must contain the full challenge description/ticket text (at least 80 chars), name the configured challenge slug, and include every allowlisted target host (e.g. both the machine and the maintenance console).
 - `goalPattern` (plus optional `goalPatternMode`: `substring`/`regex`, and optional `goalRejectPattern`) must describe the actual win condition artifact (e.g. `"action":"vend"`). Only a goal-level validation can mark a challenge verified/solved; sub-claim validations stay notes/leads.
-- `mediaReviewed` must be `true`: transcribe screenshots/images into `taskDescription` first, or ask for an OCR/vision tool. If roles later hit unreadable media or missing context they must stop and call `redcell_escalate`; don't OCR-hack or guess.
+- `mediaReviewed` must be `true`: transcribe screenshots/images into `taskDescription` first. Use `bun bin/redcell-ocr.ts <image-path> [...]` (local tesseract in the `redcell-sandbox:local` image; no external API) and paste the text into the brief; if OCR is inadequate, ask the user for text or use a vision tool. Roles can run `tesseract <file> stdout` inside the sandbox for downloaded image assets; if still unreadable or missing context they must call `redcell_escalate` and wait; don't OCR-hack or guess.
 - `candidateCap` (> 0) bounds failed denied/INVALID-CODE candidate attempts per task and trips a breaker/escalation at the cap.
 - `heartbeatMs` (> 0) emits periodic broker heartbeat events for ~30s progress monitoring.
 

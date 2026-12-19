@@ -38,3 +38,7 @@
 - [2026-12-18] Provenance wording conflicted (scribe draft vs broker-stamped metadata/appendices; auto-draft + verified) and old claims retained transient `termSnackey` labels → use single-source provenance wording; fix stale labels during cleanup; keep historical evidence/citations intact rather than silently rewriting raw evidence.
 - [2026-12-18] Retrospective cleanup of solved records should not destroy canonical evidence → keep `44-ctf/<event>/<challenge>/writeup.md` canonical regardless of solved/partial/unverified; archive only superseded drafts/old reports/old sessions/runtime; final status cleanup after all objectives are solved.
 - [2026-12-18] Archive, never delete: superseded drafts/trackers go under `_archive/YYYY-MM-DD-*`; generated report/summary revisions go under `_versions/`; raw broker DB/artifacts stay outside the vault.
+
+## Tooling decision (OCR/vision)
+
+- [2026-12-18] Screenshots/images blocked text-only roles and operator; no OCR tool was installed → added `tesseract` (`tesseract-ocr`, English data) to `docker/Sandbox.Dockerfile`, host operator helper `bun bin/redcell-ocr.ts <image>` (local Docker tesseract, no external API), and role rule to try `tesseract <file> stdout` inside sandbox before escalating `unreadable_media`; operator transcribes screenshot text into the brief and sets `mediaReviewed: true`. Defer adding a paid VLM provider until local OCR proves insufficient.
