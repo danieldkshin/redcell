@@ -66,6 +66,11 @@ This writes `~/.redcell/<event>-<challenge>/config.json` with the allowlist (hos
 - `candidateCap` (> 0) bounds failed denied/INVALID-CODE candidate attempts per task and trips a breaker/escalation at the cap.
 - `heartbeatMs` (> 0) emits periodic broker heartbeat events for ~30s progress monitoring.
 
+### Validator artifact formats and stateful review APIs
+
+- `http_response_match` requires a **raw HTTP response artifact** (status line + headers + blank line + body, e.g. `curl -i` or `curl -D -`); a bare JSON body returns `inconclusive` (`artifact is not a raw HTTP response`). For JSON bodies use `output_match` with the exact body substring (e.g. `"success":true`).
+- For challenges with their own stateful review/check API, prime the session from the full challenge URL including `id`/`resource_id` before POSTing; otherwise validation may pass but completion recording can fail with 5xx ("completion could not be recorded").
+
 ### Canonical writeup path and report rebuild
 
 `redcell_write_writeup` writes the only canonical writeup at `44-ctf/<event>/<challenge>/writeup.md` (scratch `work/writeup.md` or `assets/writeup.md` copies are not authoritative). Replay is `44-ctf/<event>/<challenge>/replay.sh`. To rebuild the stitched event report after a run is killed/archived without starting a broker:
