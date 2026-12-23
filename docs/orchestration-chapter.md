@@ -14,7 +14,7 @@ A small team of AI agents worked the objectives under a deterministic broker. A 
 
 ### Tooling and harness
 
-- **Agents:** Pi coding-agent sessions, one per role, each with only the redcell tool set (built-in shell and file tools disabled). Models per role are listed in the table below.
+- **Agents:** omp coding-agent sessions, one per role, each with only the redcell tool set (built-in shell and file tools disabled). Models per role are listed in the table below.
 - **Broker:** a local daemon with a SQLite event store (hash-chained), per-role tokens over a Unix socket, loop breakers (attempt cap, repeated-request cap, rate and budget caps), an out-of-band kill switch and crash recovery that never auto-retries an uncertain action.
 - **Sandbox:** one locked-down container per specialist (read-only filesystem, no capabilities, resource limits, no mounts).
 - **Recall:** a read-only index of earlier writeups that agents can search for hints; hints are never treated as evidence.

@@ -8,24 +8,23 @@ The operator is the human (or model) supervising a redcell run. The roles — ca
 
 ## 0. Team sessions (persistent)
 
-The redcell team is a set of long-lived Pi sessions — `captain`, `specialist-1`, `specialist-2`, `scribe`, and `operator` — used across all redcell activities going forward. Keep them named, resumable, and intact; they are the team's accumulated memory.
+The redcell team is a set of long-lived omp sessions — `captain`, `specialist-1`, `specialist-2`, `scribe`, and `operator` — used across all redcell activities going forward. Keep them named, resumable, and intact; they are the team's accumulated memory.
 
 - **Launch directory:** always the repo root, `~/Documents/redcell`. Do not launch team sessions from a per-run `~/.redcell/.../work/<role>` directory.
 - **Session storage:** each role's session data lives in `~/Documents/redcell/sessions/<role>/` (for example `sessions/captain/`, `sessions/specialist-1/`, `sessions/specialist-2/`, `sessions/scribe/`, `sessions/operator/`). `sessions/` is gitignored.
-- **Pi needs `--session-dir` explicitly:** cwd alone does not put sessions in `redcell/sessions/`. Without `--session-dir` Pi stores them under `~/.pi/agent/sessions/--home-buingmon-Documents-redcell--/`. Always pass `--session-dir ~/Documents/redcell/sessions/<role>` and `--name <role>`.
-- **Use the default Pi agent config for team sessions:** do not point them at a throwaway `PI_CODING_AGENT_DIR` or `--agent-dir` such as `~/.redcell/idle/pi`. (`redcell-launch` deliberately uses throwaway agent dirs for its broker-managed role processes; that is separate from these operator-managed team sessions.)
+- **omp needs `--session-dir` explicitly:** cwd alone does not put sessions in `redcell/sessions/`. Without `--session-dir` omp stores them under `~/.omp/agent/sessions/<cwd-encoded>/`. Always pass `--session-dir ~/Documents/redcell/sessions/<role>`.
+- **Use the default omp agent config for team sessions:** do not point them at a throwaway `PI_CODING_AGENT_DIR` such as `~/.redcell/idle/omp`. (`redcell-launch` deliberately uses throwaway agent dirs for its broker-managed role processes; that is separate from these operator-managed team sessions.)
 - **Resuming:**
 
   ```bash
   cd ~/Documents/redcell
-  pi --model openrouter/deepseek/deepseek-v4.1-flash-1214 \
+  omp --model openrouter/deepseek/deepseek-v4.1-flash-1214 \
     --session-dir ~/Documents/redcell/sessions/<role> \
-    -c \
-    --name <role>
+    -c
   ```
 
   `-c` continues the most recent session in that role's directory **for the current cwd**. Launch from `~/Documents/redcell` so it picks the repo-root team session and not an older per-run session whose stored cwd was a `work/<role>` directory. To choose a specific session or to be immune to cwd filtering, pass `--session <id>` instead of `-c`.
-- **Naming:** set the Pi session display name with `--name <role>`, and use the matching Herdr agent name and pane label (`captain`, `specialist-1`, `specialist-2`, `scribe`). The operator pane is the `operator` session.
+- **Naming:** omp has no `--name` flag — set the Herdr agent name and pane label to match the role (`captain`, `specialist-1`, `specialist-2`, `scribe`); broker-launched roles get their session name from the redcell extension. The operator pane is the `operator` session.
 - **Herdr `Redcell` workspace layout:**
   - Left column: `captain` (top), `scribe` (bottom)
   - Middle column: `specialist-1` (top), `operator` (bottom)
@@ -116,7 +115,7 @@ redcell-launch <event> <challenge-slug> --keep-operator
 ```
 `redcell-launch` runs the preflight gate before spending any model/API budget; incomplete context, unreadable-media flags, missing goalPattern or challenge-slug mismatch abort launch.
 
-When launching from an operator pane that must stay alive (for example the standing operator session in the `Redcell` workspace), pass `--keep-operator` (or set `REDCELL_KEEP_OPERATOR=1`): the broker, control tail, and four role sessions start in their panes, while the operator pane is left untouched. `redcell-launch` expects the role/broker/control panes to be available shell panes; exit idle standing Pi panes first if they are occupying those slots.
+When launching from an operator pane that must stay alive (for example the standing operator session in the `Redcell` workspace), pass `--keep-operator` (or set `REDCELL_KEEP_OPERATOR=1`): the broker, control tail, and four role sessions start in their panes, while the operator pane is left untouched. `redcell-launch` expects the role/broker/control panes to be available shell panes; exit idle standing omp panes first if they are occupying those slots.
 
 If a previous run was killed or left a stale crash lock, the dir is archived to `_versions/<timestamp>` and config is preserved; the new run gets a fresh run id and tokens. The captain gets a nudge 1 second after session start and self-starts. Broker-managed roles use fresh run-scoped sessions under the run dir; standing team sessions in `sessions/<role>/` are not mixed into runs. See section 0 for the manual team-session resume procedure.
 
@@ -131,9 +130,9 @@ If a previous run was killed or left a stale crash lock, the dir is archived to 
 - Full loop, frozen/mutable rules, baseline, model benchmark and promotion criteria: `docs/harness-eval.md`.
 
 ### P0 hardening behavior (operator checklist)
-- **Fail closed:** the broker refuses role ops without a valid token + run id + the pinned extension/tool-manifest handshake (`src/attest.ts`); a plain Pi session cannot act as a role. The extension verifies the handshake on `session_start`.
+- **Fail closed:** the broker refuses role ops without a valid token + run id + the pinned extension/tool-manifest handshake (`src/attest.ts`); a plain omp session cannot act as a role. The extension verifies the handshake on `session_start`.
 - **Single writer:** `broker.lock` prevents a duplicate broker for the same run; stale locks are replaced, and `redcell-launch` archives stale/crashed run dirs before starting fresh.
-- **Kill:** `redcell-kill` records the kill (and a fallback DB kill event if the admin socket is unreachable), revokes tokens, stops containers, then reaps role Pi processes, the tail watcher and the broker. DB/events/artifacts are never deleted; `broker.sock`/`admin.sock` are cleaned by the broker on exit.
+- **Kill:** `redcell-kill` records the kill (and a fallback DB kill event if the admin socket is unreachable), revokes tokens, stops containers, then reaps role omp processes, the tail watcher and the broker. DB/events/artifacts are never deleted; `broker.sock`/`admin.sock` are cleaned by the broker on exit.
 - **Brief versioning:** fresh launches increment `briefVersion`, record `briefRunId`, and archive older `taskDescription` text under `briefHistory` (shown as historical in checkpoints).
 - **Provenance/checkpoint:** checkpoints include run id, brief version, validator vs human-promoted provenance, pending approval expiry, saved assets, observed target rate-limit/backoff state, dead-end hypotheses and a broker-authored next action.
 - **Post-run access:** `REDCELL_CTF_DIR=<vault>/44-ctf bun bin/redcell-report.ts <event>-<challenge>` rebuilds from the newest live or `_versions/<ts>` run dir with no broker running (the env override beats a stale `ctfDir` saved in old run configs); `src/session-audit.ts` resolves archived runs.
@@ -219,7 +218,7 @@ bun bin/redcell-human.ts <run> promote <finding-id> "verified manually — game 
 redcell-kill <event>-<challenge>
 # e.g.: redcell-kill 2026-11-holiday-hack-challenge-5n4ck3y
 ```
-Stops all Pi sessions, removes sandbox containers, records a kill event. The next `redcell-launch` auto-cleans and starts fresh.
+Stops all omp role sessions, removes sandbox containers, records a kill event. The next `redcell-launch` auto-cleans and starts fresh.
 
 ---
 
@@ -236,7 +235,7 @@ Stops all Pi sessions, removes sandbox containers, records a kill event. The nex
 | Escalation: `unreadable_media` / `missing_context` | Stop the run; ask the user for text/transcription or provide an OCR/vision tool; update brief/config and relaunch |
 | Repeated failed/denied candidates or candidate_cap breaker | Do not keep guessing; inspect the missing clue/URL, cap attempts, ask user for context or reassign |
 | Heartbeat shows no progress/escalations | Surface blocker to user immediately; update brief or kill/relaunch |
-| Scribe blocked (`ENOENT /Users/...`) | Known issue — `REDCELL_CTF_DIR` doesn't reach the scribe's Pi session; writeup is saved to wrong path. Workaround: set it correctly in config or ignore and copy the writeup manually after the run |
+| Scribe blocked (`ENOENT /Users/...`) | Known issue — `REDCELL_CTF_DIR` doesn't reach the scribe's omp session; writeup is saved to wrong path. Workaround: set it correctly in config or ignore and copy the writeup manually after the run |
 
 ---
 
