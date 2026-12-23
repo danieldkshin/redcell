@@ -1,4 +1,4 @@
-// OpenRouter cost accounting from Pi session JSONL (usage.cost.total) for model-backed eval.
+// OpenRouter cost accounting from omp/Pi session JSONL (usage.cost.total) for model-backed eval.
 import * as fs from "node:fs";
 import * as path from "node:path";
 

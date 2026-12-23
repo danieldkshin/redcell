@@ -1,5 +1,5 @@
 // Frozen model-backed local eval runner. Uses a temporary Herdr workspace, local fixtures,
-// internal Docker network sandboxes, real broker + Pi role sessions, then kills/cleans.
+// internal Docker network sandboxes, real broker + omp role sessions, then kills/cleans.
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -146,22 +146,23 @@ function closeWorkspace(id: string): void {
 }
 
 function roleCommand(repo: string, runDir: string, runName: string, runId: string, role: string, model: string): { work: string; cmd: string } {
-  const piDir = path.join(runDir, "pi", role);
+  const ompDir = path.join(runDir, "omp", role);
   const work = path.join(runDir, "work", role);
   const sessions = path.join(runDir, "sessions", role);
-  fs.mkdirSync(piDir, { recursive: true, mode: 0o700 });
+  fs.mkdirSync(ompDir, { recursive: true, mode: 0o700 });
   fs.mkdirSync(work, { recursive: true, mode: 0o700 });
   fs.mkdirSync(sessions, { recursive: true, mode: 0o700 });
-  const models = path.join(os.homedir(), ".pi", "agent", "models.json");
-  if (fs.existsSync(models)) fs.copyFileSync(models, path.join(piDir, "models.json"));
-  fs.writeFileSync(path.join(piDir, "settings.json"), JSON.stringify({ quietStartup: "header" }));
-  fs.writeFileSync(path.join(piDir, "auth.json"), "{}", { mode: 0o600 });
+  // Throwaway omp agent dir per role: model definitions only, no ambient extensions/AGENTS.md.
+  const models = path.join(os.homedir(), ".omp", "agent", "models.yml");
+  if (fs.existsSync(models)) fs.copyFileSync(models, path.join(ompDir, "models.yml"));
+  fs.writeFileSync(path.join(ompDir, "config.yml"), "startup:\n  quiet: true\n");
   const tools = role.startsWith("specialist") ? "redcell_*,sandbox_exec" : "redcell_*";
   const env = [
     `REDCELL_ROLE=${role}`, `REDCELL_RUN_ID=${q(runId)}`, `REDCELL_SOCK=${q(path.join(runDir, "broker.sock"))}`,
-    `REDCELL_TOKEN_FILE=${q(path.join(runDir, "tokens", role))}`, `PI_CODING_AGENT_DIR=${q(piDir)}`,
+    `REDCELL_TOKEN_FILE=${q(path.join(runDir, "tokens", role))}`, `PI_CODING_AGENT_DIR=${q(ompDir)}`,
   ].join(" ");
-  const cmd = `cd ${q(work)} && ${env} pi -ne -nc -ns -np --model ${q(model)} --session-dir ${q(sessions)} --name ${q(role)} --tools ${q(tools)} -e ${q(path.join(repo, "extension", "redcell.ts"))}`;
+  // omp has no --name flag: the extension sets the session name at session_start.
+  const cmd = `cd ${q(work)} && ${env} omp --no-extensions --no-skills --no-rules --no-context-files --model ${q(model)} --session-dir ${q(sessions)} --tools ${q(tools)} -e ${q(path.join(repo, "extension", "redcell.ts"))}`;
   return { work, cmd };
 }
 

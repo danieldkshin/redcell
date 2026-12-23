@@ -47,8 +47,8 @@ try {
 
 const terminated: number[] = [];
 const killPid = (pid: number) => { try { process.kill(pid, "SIGTERM"); terminated.push(pid); } catch { /* gone */ } };
-// Reap role Pi processes whose cwd is under this run dir.
-const lsofOut = spawnSync("lsof", ["-c", "pi", "-d", "cwd"], { encoding: "utf8" }).stdout ?? "";
+// Reap role omp (and legacy Pi) processes whose cwd is under this run dir.
+const lsofOut = spawnSync("lsof", ["-c", "pi", "-c", "omp", "-c", "bun", "-d", "cwd"], { encoding: "utf8" }).stdout ?? "";
 for (const line of lsofOut.split("\n")) {
   if (line.includes(runDir + "/") || line.includes(runDir + " ")) {
     const pid = Number(line.trim().split(/\s+/)[1]);
