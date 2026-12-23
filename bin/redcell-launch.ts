@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-// Start the broker and the four Pi roles in the Herdr "Redcell" workspace panes.
+// Start the broker and the four omp roles in the Herdr "Redcell" workspace panes.
 // Usage: bun bin/redcell-launch.ts <event> <challenge> [--dry-run] [--workspace Redcell] [--keep-operator]
 // Each challenge gets a fresh isolated run dir: ~/.redcell/<event>-<challenge>/
 // Broker-managed role sessions are fresh and run-scoped under the run dir; standing
@@ -41,30 +41,26 @@ const q = (s: string) => "'" + s.replace(/'/g, "'\\''") + "'";
 let runId = "dry-run";
 
 function roleCommand(role: string): string {
-  const piDir = path.join(runDir, "pi", role);
+  const ompDir = path.join(runDir, "omp", role);
   const work = path.join(runDir, "work", role);
-  fs.mkdirSync(piDir, { recursive: true, mode: 0o700 });
+  fs.mkdirSync(ompDir, { recursive: true, mode: 0o700 });
   fs.mkdirSync(work, { recursive: true, mode: 0o700 });
-  // Throwaway Pi home per role: model definitions only, no packages, no AGENTS.md.
-  const models = path.join(os.homedir(), ".pi", "agent", "models.json");
-  if (fs.existsSync(models)) fs.copyFileSync(models, path.join(piDir, "models.json"));
-  const statusbarSrc = path.join(os.homedir(), ".pi", "agent", "extensions", "statusbar.ts");
-  const statusbarDst = path.join(piDir, "statusbar.ts");
-  if (fs.existsSync(statusbarSrc)) fs.copyFileSync(statusbarSrc, statusbarDst);
-  fs.writeFileSync(path.join(piDir, "settings.json"), JSON.stringify({ quietStartup: "header" }));
-  fs.writeFileSync(path.join(piDir, "auth.json"), "{}", { mode: 0o600 });
+  // Throwaway omp agent dir per role: model definitions only, no ambient extensions/AGENTS.md.
+  const models = path.join(os.homedir(), ".omp", "agent", "models.yml");
+  if (fs.existsSync(models)) fs.copyFileSync(models, path.join(ompDir, "models.yml"));
+  fs.writeFileSync(path.join(ompDir, "config.yml"), "startup:\n  quiet: true\n");
   const env = [
     `REDCELL_ROLE=${role}`, `REDCELL_RUN_ID=${q(runId)}`, `REDCELL_SOCK=${q(path.join(runDir, "broker.sock"))}`,
-    `REDCELL_TOKEN_FILE=${q(path.join(runDir, "tokens", role))}`, `PI_CODING_AGENT_DIR=${q(piDir)}`,
+    `REDCELL_TOKEN_FILE=${q(path.join(runDir, "tokens", role))}`, `PI_CODING_AGENT_DIR=${q(ompDir)}`,
   ].join(" ");
-  const names = role.startsWith("specialist") ? "redcell_*,sandbox_exec" : "redcell_*";
-  const statusbarFlag = fs.existsSync(statusbarDst) ? ` -e ${q(statusbarDst)}` : "";
   // Fresh per-run role sessions: context is rebuilt from the broker checkpoint; transcripts archive with the run.
   const sessionDir = path.join(runDir, "sessions", role);
   fs.mkdirSync(sessionDir, { recursive: true, mode: 0o700 });
   const hasSession = fs.readdirSync(sessionDir).some((f) => f.endsWith(".jsonl"));
   const sessionFlags = `--session-dir ${q(sessionDir)}${hasSession ? " -c" : ""}`;
-  return `cd ${q(work)} && ${env} pi -ne -nc -ns -np --model ${q(MODELS[role])} ${sessionFlags} --name ${q(role)} --tools ${q(names)} -e ${q(path.join(repo, "extension", "redcell.ts"))}${statusbarFlag}`;
+  // omp has no --tools wildcard and no --name flag: the extension sets the session name, activates only
+  // redcell tools at session_start, and its tool_call guard blocks everything else.
+  return `cd ${q(work)} && ${env} omp --no-extensions --no-skills --no-rules --no-context-files --model ${q(MODELS[role])} ${sessionFlags} -e ${q(path.join(repo, "extension", "redcell.ts"))}`;
 }
 
 const herdr = (a: string[]) => JSON.parse(execFileSync("herdr", a, { encoding: "utf8" }));
@@ -156,13 +152,13 @@ const ctfDir = process.env.REDCELL_CTF_DIR;
 const brokerCmd = `cd ${q(repo)} && REDCELL_HOME=${q(home)} REDCELL_RUN_ID=${q(runId)}${ctfDir ? ` REDCELL_CTF_DIR=${q(ctfDir)}` : ""} bun bin/redcell-broker.ts ${runName}`;
 const feedCmd = `cd ${q(repo)} && REDCELL_HOME=${q(home)} bun bin/redcell-tail.ts ${runName}`;
 const operatorModel = process.env.REDCELL_MODEL_OPERATOR ?? process.env.REDCELL_MODEL_CAPTAIN ?? "openrouter/deepseek/deepseek-v4.1-flash-1214";
-const operatorPiDir = path.join(runDir, "pi", "operator");
+const operatorPiDir = path.join(runDir, "omp", "operator");
 fs.mkdirSync(operatorPiDir, { recursive: true, mode: 0o700 });
 {
-  const models = path.join(os.homedir(), ".pi", "agent", "models.json");
-  if (fs.existsSync(models)) fs.copyFileSync(models, path.join(operatorPiDir, "models.json"));
-  const settings = path.join(os.homedir(), ".pi", "agent", "settings.json");
-  if (fs.existsSync(settings)) fs.copyFileSync(settings, path.join(operatorPiDir, "settings.json"));
+  const models = path.join(os.homedir(), ".omp", "agent", "models.yml");
+  if (fs.existsSync(models)) fs.copyFileSync(models, path.join(operatorPiDir, "models.yml"));
+  const config = path.join(os.homedir(), ".omp", "agent", "config.yml");
+  if (fs.existsSync(config)) fs.copyFileSync(config, path.join(operatorPiDir, "config.yml"));
 }
 const operatorBriefLines = [
   `You are the OPERATOR supervising a redcell CTF run.`,
@@ -190,7 +186,7 @@ const operatorSessionDir = path.join(runDir, "sessions", "operator");
 fs.mkdirSync(operatorSessionDir, { recursive: true, mode: 0o700 });
 const operatorHasSession = fs.readdirSync(operatorSessionDir).some((f) => f.endsWith(".jsonl"));
 const operatorSessionFlags = `--session-dir ${q(operatorSessionDir)}${operatorHasSession ? " -c" : ""}`;
-const operatorCmd = `cd ${q(repo)} && PI_CODING_AGENT_DIR=${q(operatorPiDir)} REDCELL_HOME=${q(home)} REDCELL_RUN_ID=${q(runId)} pi --model ${q(operatorModel)} ${operatorSessionFlags} --name operator --append-system-prompt ${q(operatorBriefFile)} --append-system-prompt ${q(path.join(repo, "docs", "operator.md"))}`;
+const operatorCmd = `cd ${q(repo)} && PI_CODING_AGENT_DIR=${q(operatorPiDir)} REDCELL_HOME=${q(home)} REDCELL_RUN_ID=${q(runId)} omp --model ${q(operatorModel)} ${operatorSessionFlags} --append-system-prompt ${q(operatorBriefFile)} --append-system-prompt ${q(path.join(repo, "docs", "operator.md"))}`;
 
 if (dry) {
   console.log("DRY RUN (nothing started)\n");
@@ -205,14 +201,16 @@ const p = panes();
 const neededPanes = ["broker-log", "control", ...Object.keys(MODELS), ...(keepOperator ? [] : ["operator"])];
 for (const need of neededPanes) if (!p[need]) throw new Error(`Herdr pane "${need}" not found in ${wsName}`);
 const run = (label: string, cmd: string) => { execFileSync("herdr", ["pane", "run", p[label], cmd]); };
-// Kill stale redcell Pi processes belonging to run work dirs; standing operator-managed team
-// sessions (repo cwd) are intentionally left untouched.
+// Kill stale redcell agent processes (pi/omp) belonging to run work dirs; standing operator-managed
+// team sessions (repo cwd) are intentionally left untouched.
 {
-  const lsofOut = spawnSync("lsof", ["-c", "pi", "-d", "cwd"], { encoding: "utf8" }).stdout ?? "";
+  const lsofOut = spawnSync("lsof", ["-d", "cwd"], { encoding: "utf8" }).stdout ?? "";
   const pids = new Set<number>();
   for (const line of lsofOut.split("\n")) {
+    const cols = line.trim().split(/\s+/);
+    if (cols.length < 2 || !/^(pi|omp|bun|node)/i.test(cols[0])) continue;
     if (line.includes(".redcell/")) {
-      const pid = Number(line.trim().split(/\s+/)[1]);
+      const pid = Number(cols[1]);
       if (pid > 0) pids.add(pid);
     }
   }
@@ -229,7 +227,7 @@ const sock = path.join(runDir, "broker.sock");
 for (let i = 0; i < 50 && !fs.existsSync(sock); i++) await Bun.sleep(200);
 if (!fs.existsSync(sock)) throw new Error("broker did not come up; check the broker-log pane");
 
-// Start sandboxes + proxy before Pi sessions so specialists never hit "No such container".
+// Start sandboxes + proxy before omp sessions so specialists never hit "No such container".
 {
   const cfgFile = path.join(runDir, "config.json");
   const cfg = fs.existsSync(cfgFile) ? JSON.parse(fs.readFileSync(cfgFile, "utf8")) : {};

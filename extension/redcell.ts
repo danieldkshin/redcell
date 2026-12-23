@@ -1,7 +1,6 @@
-// redcell Pi extension: one instance per role process. Loaded only by explicit `-e`.
-// Self-contained (node:net/fs only): Pi runs on node, so no bun:* imports here.
+// redcell omp extension: one instance per role process. Loaded only by explicit `-e`.
+// Self-contained (node:net/fs only). omp passes TypeBox on `pi.typebox`.
 // Inert unless REDCELL_ROLE and REDCELL_SOCK are set.
-import { Type } from "typebox";
 import * as fs from "node:fs";
 import * as net from "node:net";
 
@@ -40,8 +39,6 @@ function call(op: string, args: Record<string, unknown> = {}, timeoutMs = 60_000
 
 const text = (s: string) => ({ content: [{ type: "text", text: s }], details: {} });
 const json = (o: unknown) => text(JSON.stringify(o, null, 2));
-const S = (d: string) => Type.String({ description: d });
-
 const CHARTER: Record<string, string> = {
   captain: `You are the CAPTAIN of a CTF team. You plan, assign tasks to specialists, judge findings and approve exceptions. You do not touch targets yourself.
 - Break the event into challenges; assign one task per specialist with redcell_assign. Keep goals short and concrete.
@@ -107,6 +104,8 @@ const COMMON_RULES = `Rules for every role:
 
 export default function (pi: any) {
   if (!ROLE || !SOCK || !TOKEN_FILE || !cls) return; // inert when not launched by redcell
+  const Type = pi.typebox.Type;
+  const S = (d: string) => Type.String({ description: d });
 
   let lastCtx: any = null;
   let stopped = false;
@@ -165,8 +164,11 @@ export default function (pi: any) {
 
   // ----- lifecycle -----
   pi.on("session_start", async (_e: any, ctx: any) => {
+    if (ctx?.agent?.kind === "sub") return; // task subagents spawned by a role stay ordinary helpers
     lastCtx = ctx;
-    try { pi.setActiveTools(names); } catch { /* fall through; tool_call guard still blocks */ }
+    // omp has no --name flag; set the session name (role) here so the pane/session lists show the role.
+    try { await pi.setSessionName?.(ROLE); } catch { /* cosmetic */ }
+    try { await pi.setActiveTools(names); } catch { /* fall through; tool_call guard still blocks */ }
     // Fail closed: the broker must recognize this role, run id and pinned tool manifest.
     try { await call("ping"); }
     catch (e: any) {
@@ -193,15 +195,19 @@ export default function (pi: any) {
   pi.on("session_shutdown", async () => { stopped = true; try { sub?.destroy(); } catch { /* */ } });
 
   // defense in depth: only redcell tools may run (the launcher also passes --tools)
-  pi.on("tool_call", async (e: any) => {
+  pi.on("tool_call", async (e: any, ctx: any) => {
+    if (ctx?.agent?.kind === "sub") return;
     const n = e.toolName ?? e.name;
     if (!names.includes(n)) return { block: true, reason: "redcell: this role may use only redcell tools" };
   });
 
   pi.on("session_compact", async () => { injectCheckpoint = true; });
 
-  pi.on("before_agent_start", async (e: any) => {
-    const sp = `${e.systemPrompt}\n\n# redcell role: ${ROLE}\n${CHARTER[cls]}\n\n${COMMON_RULES}`;
+  pi.on("before_agent_start", async (e: any, ctx: any) => {
+    if (ctx?.agent?.kind === "sub") return;
+    const suffix = `\n\n# redcell role: ${ROLE}\n${CHARTER[cls]}\n\n${COMMON_RULES}`;
+    const base = Array.isArray(e.systemPrompt) ? e.systemPrompt : [String(e.systemPrompt ?? "")];
+    const sp = [...base, suffix];
     if (!injectCheckpoint) return { systemPrompt: sp };
     injectCheckpoint = false;
     try {
