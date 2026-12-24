@@ -82,7 +82,7 @@ export function buildCheckpoint(store: Store, role: string, now: number, opts: {
       if (b.result === "pass") lastPass.set(Number(b.finding_id), { role: e.role, validator: b.validator });
     } catch { /* ignore malformed */ }
   }
-  const findings = q<any>("SELECT id, challenge, state, role, claim, evidence FROM findings ORDER BY id").filter((f) => inScope(f.challenge));
+  const findings = q<any>("SELECT id, challenge, state, role, claim, evidence, confidence, counterevidence FROM findings ORDER BY id").filter((f) => inScope(f.challenge));
   lines.push("## Verified findings (confirmed by a validator or named human; provenance shown)");
   const ver = findings.filter((f) => f.state === "verified");
   if (ver.length === 0) lines.push("(none)");
@@ -94,7 +94,7 @@ export function buildCheckpoint(store: Store, role: string, now: number, opts: {
   lines.push("## UNVERIFIED findings and claims (not proven; treat as hypotheses)");
   const unv = findings.filter((f) => f.state === "unverified");
   if (unv.length === 0) lines.push("(none)");
-  for (const f of unv) lines.push(`- #${f.id} [${f.challenge}] by ${f.role}: ${clip(f.claim, 160)} evidence=${JSON.parse(f.evidence)[0]}`);
+  for (const f of unv) lines.push(`- #${f.id} [${f.challenge}] by ${f.role}: ${clip(f.claim, 160)} evidence=${JSON.parse(f.evidence)[0]}${f.confidence ? ` confidence=${f.confidence}` : ""}${f.counterevidence ? ` counterevidence=${clip(f.counterevidence, 120)}` : ""}`);
   const hypotheses = q<any>("SELECT seq, challenge, role, body FROM events WHERE kind='hypothesis' ORDER BY seq DESC LIMIT 200").filter((e) => inScope(e.challenge)).slice(0, 10).reverse();
   lines.push("## Dead ends / unproven ideas (hypotheses, not evidence)");
   if (hypotheses.length === 0) lines.push("(none)");

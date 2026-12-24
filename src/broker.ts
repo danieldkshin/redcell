@@ -68,6 +68,17 @@ export class Broker {
     }
   }
 
+  /** Soft budget warning (80% of a configured budget): emit once per run and notify the operator. */
+  private warnBudgetOnce(kind: string, fraction: number, used: number, cap: number, unit: string): void {
+    if (fraction < 0.8 || fraction >= 1) return;
+    const key = `budget_warned:${kind}`;
+    if (this.d.store.getMeta(key) === "1") return;
+    this.d.store.setMeta(key, "1");
+    const msg = `budget warning: ${kind} at ${(fraction * 100).toFixed(0)}% (${used}/${cap} ${unit})`;
+    try { this.d.store.tx(() => this.emit(BROKER, "none", "state_change", { what: "budget_warning", detail: msg })); } catch { /* best effort */ }
+    this.d.notifier.notify("redcell budget warning", msg);
+  }
+
   // ---------- push to role extensions (broker-generated text only) ----------
   subscribe(role: string, fn: (m: { text: string; seq?: number; topic: string }) => void): () => void {
     // Replace: clear stale callbacks from dead connections before registering the new one.
@@ -205,7 +216,11 @@ export class Broker {
     this.attest(id, client);
     const now = this.now();
     // wall-clock budget (0 = unlimited)
-    if (this.d.config.budgetWallMs > 0 && now - this.startedAt >= this.d.config.budgetWallMs) { this.halt("wall-clock budget exhausted"); throw new BrokerError("halted", "budget exhausted"); }
+    if (this.d.config.budgetWallMs > 0) {
+      const used = now - this.startedAt;
+      if (used >= this.d.config.budgetWallMs) { this.halt("wall-clock budget exhausted"); throw new BrokerError("halted", "budget exhausted"); }
+      this.warnBudgetOnce("wall_ms", used / this.d.config.budgetWallMs, used, this.d.config.budgetWallMs, "ms");
+    }
     // rate and hourly budget (0 = unlimited)
     this.run("DELETE FROM msg_log WHERE ts < ?", now - 3_600_000);
     if (this.d.config.roleRatePerMin > 0) {
@@ -215,6 +230,7 @@ export class Broker {
     if (this.d.config.budgetMsgsPerHour > 0) {
       const perHour = (this.q<{ n: number }>("SELECT COUNT(*) AS n FROM msg_log"))!.n;
       if (perHour >= this.d.config.budgetMsgsPerHour) { this.halt("hourly message budget exhausted"); throw new BrokerError("halted", "budget exhausted"); }
+      this.warnBudgetOnce("msgs_per_hour", perHour / this.d.config.budgetMsgsPerHour, perHour, this.d.config.budgetMsgsPerHour, "messages");
     }
     this.run("INSERT INTO msg_log(ts, role) VALUES(?,?)", now, id.role);
     if (id.role === "captain") {
@@ -431,6 +447,8 @@ export class Broker {
         if (!Array.isArray(body.evidence) || body.evidence.length === 0) throw new BrokerError("evidence_required", "finding needs at least one artifact hash");
         for (const h of body.evidence) if (typeof h !== "string" || !this.d.artifacts.exists(h)) throw new BrokerError("evidence_unknown", `unknown artifact ${String(h)}`);
         const err = checkBody(kind, body); if (err) throw new BrokerError("bad_event", err);
+        if (body.confidence !== undefined && !["low", "medium", "high"].includes(String(body.confidence))) throw new BrokerError("bad_confidence", "confidence must be low, medium or high");
+        if (body.confidence !== undefined && body.confidence !== "high" && !String(body.confidence_rationale ?? "").trim()) throw new BrokerError("confidence_rationale_required", "confidence_rationale is required when confidence is not high");
         const norm = (v: unknown) => String(v).toLowerCase().replace(/\s+/g, " ").trim();
         const evKey = JSON.stringify([...body.evidence].sort());
         const existing = this.all<{ id: number; state: string; claim: string; evidence: string }>("SELECT id, state, claim, evidence FROM findings WHERE challenge=?", challenge)
@@ -441,7 +459,9 @@ export class Broker {
         }
         return this.d.store.tx(() => {
           const seq = this.emit(id, challenge, kind, body);
-          this.run("INSERT INTO findings(id,challenge,state,role,claim,evidence) VALUES(?,?,?,?,?,?)", seq, challenge, "unverified", id.role, body.claim, JSON.stringify(body.evidence));
+          this.run("INSERT INTO findings(id,challenge,state,role,claim,evidence,confidence,counterevidence,severity_change_conditions,confidence_rationale) VALUES(?,?,?,?,?,?,?,?,?,?)",
+            seq, challenge, "unverified", id.role, body.claim, JSON.stringify(body.evidence),
+            body.confidence ?? null, body.counterevidence ?? null, body.severity_change_conditions ?? null, body.confidence_rationale ?? null);
           this.push(["captain"], "finding", `${id.role} posted unverified finding #${seq} on "${challenge}". Validate it with redcell_validate or reject it.`, seq);
           return { seq, finding_id: seq, state: "unverified" };
         });
@@ -487,7 +507,17 @@ export class Broker {
 
   private isCaptainDown(): boolean { return this.captainDown; }
 
+  private redactApprovalBody(body: Record<string, any>): Record<string, any> {
+    const secretKey = /secret|token|password|passwd|api[_-]?key|authorization|cookie|credential/i;
+    const walk = (v: any): any => {
+      if (Array.isArray(v)) return v.map(walk);
+      if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, secretKey.test(k) ? "***REDACTED***" : walk(x)]));
+      return v;
+    };
+    return walk(body);
+  }
   private postApproval(id: Identity, challenge: string, taskId: string, body: Record<string, any>) {
+    body = this.redactApprovalBody(body);
     const action = String(body.action);
     if (action !== "exec_out_of_scope" && action !== "submit") throw new BrokerError("bad_action", "action must be exec_out_of_scope or submit");
     if (!/^[0-9a-f]{64}$/.test(String(body.request_hash))) throw new BrokerError("bad_hash", "request_hash must be 64 hex chars");

@@ -173,13 +173,14 @@ export function buildAppendices(store: Store, cfg: Config, challenge: string): s
   const out: string[] = [];
 
   out.push("## Appendix A: Verification record", "", "Stamped by the broker from its records. Only a core validator or a named human can set a finding to verified.", "");
-  out.push("| Finding | State | Claim | Last check | Evidence |", "|---|---|---|---|---|");
-  const findings = store.db.query("SELECT id, state, claim, evidence FROM findings WHERE challenge=? ORDER BY id").all(challenge) as any[];
-  if (findings.length === 0) out.push("| (none) | | | | |");
+  out.push("| Finding | State | Claim | Last check | Evidence |", "|---|---|---|---|---|---|");
+  const findings = store.db.query("SELECT id, state, claim, evidence, confidence, counterevidence, severity_change_conditions, confidence_rationale FROM findings WHERE challenge=? ORDER BY id").all(challenge) as any[];
+  if (findings.length === 0) out.push("| (none) | | | | | |");
   for (const f of findings) {
     const v = [...evs].reverse().find((e) => e.kind === "validation" && e.b.finding_id === f.id);
     const last = v ? `${v.b.validator}: ${v.b.result}${v.role === "human" ? " (human)" : ""}` : "none";
-    out.push(`| #${f.id} | ${f.state} | ${clip(String(f.claim).replace(/\|/g, "/"), 140)} | ${last} | ${(JSON.parse(f.evidence) as string[]).map((h) => h.slice(0, 12)).join(", ")} |`);
+    const epi = [f.confidence ? `confidence=${f.confidence}${f.confidence_rationale ? ` (${f.confidence_rationale})` : ""}` : "", f.counterevidence ? `counterevidence=${f.counterevidence}` : "", f.severity_change_conditions ? `severity_change=${f.severity_change_conditions}` : ""].filter(Boolean).join("; ").replace(/\|/g, "/");
+    out.push(`| #${f.id} | ${f.state} | ${clip(String(f.claim).replace(/\|/g, "/"), 140)} | ${last} | ${(JSON.parse(f.evidence) as string[]).map((h) => h.slice(0, 12)).join(", ")} | ${epi || "n/a"} |`);
   }
 
   const timing = computeChallengeTiming(store, challenge, { firstStartedAt: cfg.firstLaunchedAt });

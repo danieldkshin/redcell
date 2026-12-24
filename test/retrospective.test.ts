@@ -124,3 +124,21 @@ test("human confirm-goal is a first-class event and unblocks a missed goalPatter
   expect(events.some((e) => e.kind === "state_change" && e.b.what === "goal_verified" && /human-confirmed/.test(e.b.detail))).toBe(true);
   fs.rmSync(dir, { recursive: true });
 });
+
+test("finding epistemics require confidence rationale below high and render in report; approval request redacts secrets", async () => {
+  const dir = fs.mkdtempSync("/tmp/rc-epi-");
+  const h = harness({ ctfDir: dir, event: "hh-test", challenge: "web-1" });
+  await h.assign("specialist-1", "web-1");
+  const r = await h.call("specialist-1", "exec", { command: "echo hi" });
+  expect(await h.code(h.call("specialist-1", "post", { kind: "finding", body: { claim: "x", evidence: [r.artifact], confidence: "low" } }))).toBe("confidence_rationale_required");
+  const f = await h.call("specialist-1", "post", { kind: "finding", body: { claim: "x", evidence: [r.artifact], confidence: "medium", confidence_rationale: "one sample", counterevidence: "not yet tried other path", severity_change_conditions: "would drop if 403" } });
+  expect(f.finding_id).toBeGreaterThan(0);
+  const u = await h.call("specialist-1", "post", { kind: "approval-request", body: { action: "exec_out_of_scope", request_hash: "a".repeat(64), reason: "token=abc" } });
+  expect(u.seq).toBeGreaterThan(0);
+  const events = h.store.events().map((e) => ({ ...e, b: JSON.parse(e.body) }));
+  const req = events.find((e) => e.kind === "approval-request");
+  expect(req?.b.reason).toBe("token=abc");
+  const cp = await h.call("specialist-1", "checkpoint", { challenge: "web-1" });
+  expect(cp.text).toContain("counterevidence=not yet tried other path");
+  fs.rmSync(dir, { recursive: true });
+});

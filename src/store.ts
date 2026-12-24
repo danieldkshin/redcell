@@ -39,6 +39,11 @@ export class Store {
     this.db = new Database(path, { create: true });
     this.db.exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;");
     this.db.exec(SCHEMA);
+    // Additive finding epistemics metadata (migrate old DBs in place).
+    const cols = new Set((this.db.query("PRAGMA table_info(findings)").all() as { name: string }[]).map((c) => c.name));
+    for (const [name, type] of [["confidence", "TEXT"], ["counterevidence", "TEXT"], ["severity_change_conditions", "TEXT"], ["confidence_rationale", "TEXT"]] as const) {
+      if (!cols.has(name)) this.db.exec(`ALTER TABLE findings ADD COLUMN ${name} ${type}`);
+    }
   }
 
   getMeta(key: string): string | null {

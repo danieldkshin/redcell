@@ -13,7 +13,7 @@ export const KINDS: Record<string, KindSpec> = {
   observation: { required: { text: "string" }, optional: { artifact: "string", challenge: "string" }, broker: false },
   hypothesis: { required: { text: "string" }, optional: { basis: "array" }, broker: false },
   attempt: { required: { task_id: "string", dispatch_id: "string", request_hash: "string", state: "string" }, optional: { command: "string", result_artifact: "string", exit: "number", note: "string" }, broker: true },
-  finding: { required: { claim: "string", evidence: "array" }, optional: { validator: "string" }, broker: false },
+  finding: { required: { claim: "string", evidence: "array" }, optional: { validator: "string", confidence: "string", counterevidence: "string", severity_change_conditions: "string", confidence_rationale: "string" }, broker: false },
   "flag-candidate": { required: { value_ref: "string" }, optional: {}, broker: false },
   "approval-request": { required: { action: "string", request_hash: "string", reason: "string" }, optional: { targets: "array" }, broker: false },
   decision: { required: { ref: "number", ruling: "string", reason: "string" }, optional: {}, broker: false },
