@@ -156,7 +156,12 @@ test("preflight rejects goalPattern that matches placeholder text (ehe{...})", (
     heartbeatMs: 30000,
   });
   const issues = preflightBriefIssues(cfg, { challenge: "la-mesa-de-incidencias" });
-  expect(issues.some((i) => /placeholder text/.test(i))).toBe(true);
+  expect(issues.some((i) => /placeholder/.test(i))).toBe(true);
+  // structural guard: any prefix or bracket shape is caught without a list of flag formats
+  for (const bad of ["ehe\\{[^}]+\\}", "qzk\\{[^}]+\\}", "[A-Za-z]+\\{[^}]+\\}"]) {
+    const c2 = mergeConfig(cfg, { goalPattern: bad, goalPatternMode: "regex", goalSamples: [{ text: "qzk{80ce2b6b9a88}", expect: true }, { text: "no flag here", expect: false }] });
+    expect(preflightBriefIssues(c2, { challenge: "la-mesa-de-incidencias" }).some((i) => /placeholder/.test(i))).toBe(true);
+  }
   const strict = mergeConfig(cfg, {
     goalPattern: "ehe\\{[a-f0-9]{12}\\}",
     goalSamples: [{ text: "ehe{80ce2b6b9a88}", expect: true }, { text: "ehe{...}", expect: false }],

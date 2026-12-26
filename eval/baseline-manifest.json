@@ -1,7 +1,7 @@
 {
   "schema_version": 3,
-  "harness_version": "5b50f998d10203319d7e9b14ec0aa2eb9d21d204a94a0d62e119ca7426174144",
-  "mutable_version": "fd4e85808ca401ff182ec438b024f8c827ccc85ed5f37590d7fea0bfcb3e668d",
+  "harness_version": "6a0e06a6fff5d92e644681c18ca8ce63d083253f581973739ed55f70539235c6",
+  "mutable_version": "c1122975915fa939e67facc4624828e7251855515ccc6666621e51771379a52e",
   "frozen": {
     "bin/redcell-bounce.ts": "12b39fd52eeae0228684349b39288937e43f7e28008fa754ddbed834a86cd35e",
     "bin/redcell-broker.ts": "2e0453dace209060035bc50da0494b99a894195682594635da09ee54471b1de6",
@@ -72,7 +72,7 @@
     "test/p0.test.ts": "0897e75d76e3427c5ce7e3ae810f5450d786f569dfec2a5805a0aac3eb3aa506",
     "test/proxy.test.ts": "beb0846afc7b674432ad7642641cba439a90695491357f70de0bc7360ba034ec",
     "test/report.test.ts": "af376750278b0a50afd4c5c43b5fa52160e631ee4c298497eb6ad2531c4e196b",
-    "test/retrospective.test.ts": "66878d586b4b47b0640826dae9be90c842d971d551be130fbb85556326ba4429",
+    "test/retrospective.test.ts": "e945a3bebd91aad709a4db09ac91c79ed43df9dec8559ea3cb71ec2c86f2a678",
     "test/server.test.ts": "4eb22981c2a5f4840d1e3e12ce4884f2dbfaf525ac7ef986f1c1108d8f2b10b4",
     "test/stitch.test.ts": "a4bf92cf72a878ea2556d5cddbf2406b31c3adbb7cd10d850af1120daa67dffd",
     "test/store.test.ts": "f27bb91e90b75a8da8d416752316a03022fed1a727afb3918d328d46ef960d23",

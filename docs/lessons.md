@@ -126,3 +126,5 @@ Team: captain, specialist-1, specialist-2, scribe (standing sessions). All four 
 - **Rate-limit guidance surfaced once, not re-modeled per task.**
 - **omp migration:** all roles now launch `omp` (not old pi); launcher/runner/kill/docs updated; live run switched before completion.
 - Outcome: solved (`ehe{80ce2b6b9a88}`) via U+000B trusted note + `estado-servicio todos#"$(cmd)"` + scheduler symlink privesc; writeup/replay/report rewritten; run killed cleanly; 80 tests pass.
+
+- **Umbrella principle (Daniel's retro guidance, 2026-12-25):** apply systematic, mechanism-level fixes that catch a class of mistakes, not challenge-specific details. The placeholder guard is purely structural (brace/angle-bracket shapes, empty/dots/punctuation/repeated-char bodies, probes derived from the pattern's own literal prefix — no list of flag formats); the validation receipts expose evidence generically; `unverify-goal` works for any false goal latch. When turning a lesson into code, ask "what general mechanism should have caught this?" and harden that.

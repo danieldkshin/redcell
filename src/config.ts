@@ -100,31 +100,39 @@ export function defaultConfig(event: string): Config {
   };
 }
 
-const PLACEHOLDER_GOAL_TEXTS = ["ehe{...}", "ehe{…}", "ehe{flag}", "ehe{FLAG}", "flag{...}", "flag{…}", "FLAG{...}", "CTF{...}", "ctf{...}", "<flag>", "<FLAG>"];
-
-/** True when a matched win string is an obvious placeholder (e.g. `ehe{...}`) rather than a real token. */
+// Placeholder detection is purely structural: angle-bracket token, empty/dots/punctuation brace body,
+// single-char repetition (`xxx`), or a bare dots/ellipsis token. No list of flag formats.
 export function isPlaceholderGoalText(matched: string): boolean {
   const m = String(matched ?? "").trim();
   if (!m) return false;
   if (/^<[^>]+>$/.test(m)) return true;
-  const inner = m.match(/\{([^{}]*)\}/)?.[1];
-  if (inner !== undefined) {
-    const body = inner.trim();
+  const brace = m.match(/^[^{}]*\{([^{}]*)\}$/);
+  if (brace) {
+    const body = brace[1].trim();
     if (!body) return true;
-    if (/^[.…*xX\-_\s]+$/.test(body)) return true;
-    if (/^(flag|placeholder|example|redacted)$/i.test(body)) return true;
+    if (!/[A-Za-z0-9]/.test(body)) return true; // only punctuation/dots/stars/spaces
+    if (/^(.)\1+$/.test(body)) return true; // repeated single character: xxx, 000
   }
-  return PLACEHOLDER_GOAL_TEXTS.includes(m);
+  return /^[.…*\-_\s]{3,}$/.test(m);
 }
 
-/** Returns an issue string when the configured goalPattern matches obvious placeholder text. */
+/** Structural probe strings built from the pattern's own literal prefix (e.g. `abc{...}`) plus generic shapes. */
+function placeholderProbes(goalPattern: string): string[] {
+  const probes = new Set<string>(["<>", "<x>", "{}", "{...}", "a{}", "a{...}", "a{…}", "a{x}", "a{xxx}", "..."]);
+  const prefix = goalPattern.match(/^([A-Za-z0-9_-]+)(?:\\?\{)/)?.[1];
+  if (prefix) for (const body of ["", "...", "…", "x", "xxx"]) probes.add(`${prefix}{${body}}`);
+  return [...probes];
+}
+
+/** Returns an issue string when the configured goalPattern matches any placeholder-shaped probe. */
 export function goalPatternPlaceholderIssue(goalPattern: string, mode: "substring" | "regex" = "substring"): string | null {
   const p = String(goalPattern ?? "").trim();
   if (!p) return null;
-  for (const t of PLACEHOLDER_GOAL_TEXTS) {
+  if (isPlaceholderGoalText(p)) return `goalPattern is itself a placeholder ("${p}"): use a concrete captured win value/format`;
+  for (const t of placeholderProbes(p)) {
     let matched = false;
     try { matched = mode === "regex" ? new RegExp(p).test(t) : t.includes(p); } catch { return "goalPattern is not a valid regular expression"; }
-    if (matched) return `goalPattern matches placeholder text "${t}": use the concrete win response/flag format (e.g. ehe\\{[a-f0-9]{12}\\}) and add a placeholder as a negative goalSample`;
+    if (matched) return `goalPattern matches placeholder-shaped text "${t}": use a concrete captured win value/format that cannot match placeholder shapes, and add a placeholder as a negative goalSample`;
   }
   return null;
 }
