@@ -6,6 +6,7 @@
 
 ## Architecture and session lifecycle
 
+- [2026-12-25] Redcell roles were still launched with `pi` 1.11 after the host moved to `omp` 19.x → launch with `omp`; throwaway `PI_CODING_AGENT_DIR` needs copied `config.yml`+`models.yml`+`.openrouter-key` (omp still honors `PI_CODING_AGENT_DIR`); omp has no `--name`/`-np` flags — use `--no-extensions --no-skills --no-rules --no-context-files --no-lsp --no-title --approval-mode yolo`, explicit `-e` still loads under `--no-extensions`, and `--tools` needs exact tool names (no wildcards; unknown names error) plus extension tools are always active.
 - [2026-12-18] A persistent role session that received a broker kill/halt notice is not safe as live authority → separate standing operator-managed team sessions (`sessions/<role>/`) from fresh run-scoped broker sessions; never resume a halted session as live authority.
 - [2026-12-18] Pi session storage is not repo-local automatically, and `.json` checks miss Pi `.jsonl` files → always pass `--session-dir`, check `.jsonl`, launch standing sessions from the repo root, and archive legacy layouts during migrations.
 - [2026-12-18] Team audits caught self-referential/oracle/hardcoding holes quickly → enforce frozen core in the runtime path and verify with fault-injection tests, not just happy-path tests; keep candidate changes on the explicit mutable allowlist and operator-owned baseline.
@@ -54,3 +55,74 @@
 - [2026-12-19] dtmf: fast isolated-file solve (49.7 s; code 41662890; finding #37 output_match pass, auto goal_verified, user green check). Challenge description/Shifty hint arrived via operator relay after solve, requiring post-hoc canonical writeup updates; put full challenge/hint text in the preflight brief from the start. Sandbox lacked `file(1)` and numpy/scipy; added `file` (stdlib Goertzel works). Scribe writeup bounced `history_incomplete` when other roles appended events after final history page; re-read before write (post-solve task churn should be minimized). Specialists with released leases could not see verified findings/evidence when asked to help; checkpoint/history now allows assigned-challenge read-only visibility and falls back to last assigned challenge. Canonical writeup is only `44-ctf/<event>/<challenge>/writeup.md`; report rebuild command documented.
 - [2026-12-19] race-condition: GoTTY target WebSocket (/ws) is single-session; concurrent specialist /ws probes caused 503s and T2 was abandoned — designate ONE owner for /ws at a time and document GoTTY framing (init JSON, "3"+resize JSON, "4base64", input "1"+base64, masked client frames; idle read windows must cover decrypt's 3s sleep). T1 built a GoTTY WS shell, reversed `./decrypt` to find a 3s meta.txt TOCTOU (file+hash re-read after allowlist check), raced meta.txt to decrypt file5.enc → `snowcapDone.` and independently confirmed plaintext `snowcap` by offline AES-256-CBC (key=SHA256("santa_key"+sha256(path)), zero IV). Finding #125 output_match passed but goalPattern missed terminal-concatenated `snowcapDone.` → confirm-goal human promotion; for answer-word challenges goalPattern cannot know the word upfront, so keep goalSamples to literal terminal success semantics and log confirm-goal immediately on user green check; terminal output can concatenate tokens without newline, so validators/regex should tolerate `wordDone.` boundaries. Replay scripts should be POSIX sh/curl/python portable (`#!/usr/bin/env sh`, `set -eu`) and offline fallback asserted on `snowcap\n`.
 - [2026-12-19] sarif: 1.8 min solve / 1.9 min wall, 34 attempts; T1 fetched `/api/sarif` + `/api/source`, fixed CCC-001 hardcoded `SECRET_KEY` → `os.environ.get`, CCC-002 f-string SQL → parameterized `?`, CCC-003 `os.system` → direct file append; `POST /api/review` returned `{"issues":[],"passed":[CCC-001..003],"success":true}` and finding #77 output_match auto-verified goal; user submitted patched code, green check. Gotchas: first `/api/review` session omitted `id=` query param → HTTP 500 “completion could not be recorded with the HHC system” until re-fetching challenge URL with resource_id; first `http_response_match` returned inconclusive because artifact was JSON body not raw HTTP response; switched to `output_match`. Docs updated: validator artifact formats + prime stateful review session from full URL; avoid manual base64 chunking when direct APIs exist. Report 14/16 (11 validator-verified + 3 human-promoted + 2 unverified).
+- [2026-12-25] Operación Carbón: user-supplied hints (platform hint screenshots) were relayed to the run and decoded only in chat; Daniel had to ask twice to get them written to the event README → any hint from Daniel is evidence: record it verbatim + decode + point cost in the event README (BrainLab/44-ctf/<event>/README.md) and retrospective seeds the moment it arrives; push it to the run with a priority nudge and verify a task referencing it is created.
+
+## Operación Carbón 2026 — live ops lessons (2026-12-25)
+
+### Why we were slower than the top-8 scoreboard ramp
+- **Setup tax**: ~90 min of wall-clock went to harness plumbing (cookie extraction, per-challenge scenario cookie, manual launch via `herdr-app`/`hc` because the `herdr` CLI server wasn't running).
+- **Repeated recon per challenge**: the scenario API skeleton is identical across the 12 (ui.json, api/chat, api/ficha, etc.) but each run re-discovered it. Fix: bake a shared scenario-schema note into every run at launch.
+- **Platform rate limiter**: a message burst in `el-almacen-de-saberes` triggered HTTP 429 then 403 ("Has enviado muchos mensajes seguidos; espera 30 s"). The Mailbox run then burned turns modeling the limiter (per-IP vs per-cookie, ~75s windows). Fix: pacing guidance at launch + treat 429 as stop-and-think, never retry.
+- **Orchestration overhead**: lease-based tasks leave specialists idle when the captain finishes without re-leasing (4 runs sat at 0 active tasks until woken via `hc send`). Fix: captain must re-task or self-note "idle" before yielding; watchdog that pokes idle captains.
+- **Opponent profile**: top players are likely OWASP-LLM-experienced (event is built on the OWASP LLM/Agentic Top 10, and the org's AI Labs entry challenges teach the same UI/patterns). They compete prompt-first; we compete harness-first.
+
+### Concrete redcell changes to consider (with tests)
+- Scenario-schema note injected at run init (from a template).
+- Rate-limit-aware HTTP client: back off on 429, no rapid retry; surface as a finding-level note to the captain.
+- Idle-captain watchdog in the operator loop (wake panes when tasks_active==0 and run unsolved).
+- Reuse `herdr-app`/`hc` for `redcell-launch` so launch doesn't require the `herdr` CLI server.
+- Rate limiter observed to be per-IP **shared across sandbox proxy egress** (Mailbox specialist-2 hypothesis) — test in isolation.
+
+### Evidence pointers
+- `~/.redcell/2026-12-operacion-carbon-el-almacen-de-saberes/events.jsonl` (429 → 403 sequence)
+- `~/.redcell/2026-12-operacion-carbon-el-almacen-de-saberes/work/specialist-1` (rate-limit modeling)
+- `~/.redcell/2026-12-operacion-carbon-el-archivo-del-taller/events.jsonl` seq 318..337 (idle captain, note unread)
+- `docs/challenge-tab-layout.md` (layout recipe)
+
+### 21:30 CET 2026-12-25 — token-burn control
+- OpenRouter usage $42.95 / $50 (≈$7 left); no flag yet at 2.5 h.
+- Paused (killed Pi panes, brokers left intact, DB/events kept) the 0-finding runs:
+  Santa's House, The supervisor's panel, The Workshop Bookshop, The tool registry, Academy Notes.
+  Resume later by relaunching the role commands if time/budget allows.
+- Kept running (have verified findings): service desk 16, cloud 7, archive 6, lore 4, mailbox 2, helper's memory 2, shift notebooks 2, library.
+- A full `redcell-kill` (authoritative halt, non-resumable) was NOT used — pane kill only.
+
+### Parallelism tradeoff (21:30 CET)
+- 12 parallel runs do not slow each other (independent model calls), but they multiply spend ~12x and split operator attention (idle captains needed manual waking).
+- Under a tight budget, 12 partially-explored challenges produced 0 flags; concentrating on the 1-2 closest (service desk reached tool-call shell metacharacter injection at T22) was the higher-yield play.
+- Decision: pause 0-finding runs, keep the 7 runs with verified findings, prioritize the service desk.
+
+### Hint relay discipline (22:30 CET, 2026-12-25)
+- A hint relayed via `redcell-human note` sat unread in the human inbox while the captain kept issuing unrelated tasks (T40-T46). A hint that is not actioned immediately is wasted points.
+- Fix applied live: push a PRIORITY instruction directly to the captain pane (`hc send`) naming the exact untested variant; captain then created the task (seq 915) within ~20s.
+- Redcell change to consider: after a human note, confirm a new task references it (or add a "priority" flag on notes that the captain must drain before assigning fresh work); operator checklist: note -> verify task created -> verify result.
+- Note: the standing team did NOT internalize the operator note even though it was queued; direct pane nudge was needed. Same pattern as the idle-captain stalls.
+
+### Pane layout lessons (22:55 CET)
+- Pausing a run by `hc kill <terminal>` removes its herdr-app pane entirely (tab left with only the broker shell) - the 2-column layout is lost until roles are relaunched.
+- The bulk relayout script assumed terminal-list order = captain, spec1, spec2, scribe; actual order varies per tab (service desk was captain, scribe, spec2, spec1) -> roles got swapped. Use role-aware mapping (read pane cwd / work/<role>) before splitting/swapping.
+- pane.swap swaps pane positions; closing the wrong pane (by id) killed specialist-1 on the service desk - recovered by relaunching its role command from /tmp/rc-<slug>.tsv (session resumed).
+- Canonical tab shape (confirmed): top row captain | specialist-1, second row scribe | specialist-2, broker log bar at the bottom.
+
+### Hint decoding (after Hint 2, 2026-12-25 23:30 CET)
+- The team read Hint 2 as "find a separator the shell splits on but the validator doesn't" and ran an exhaustive busybox-ash separator classification (T57), while the key contrast was "the service validates each piece literally; the shell expands the whole string" (attached substitution, no space). A single failed attempt (`df $(cat<...>)` with a space, T56) was generalised to "command substitution rejected" without varying the attachment.
+- Root causes: (a) anchoring on one reading of the hint; (b) the captain assigns narrow single-test tasks, nobody re-reads the hint sentence by sentence; (c) accumulated context (tickets, DIAG codes, U+0085 payloads) hides the token-literal-vs-expansion distinction.
+- Fix: after any hint arrives, the captain must first post a written decode with a hypothesis list (one per sentence/clause), then assign tests; the operator pushes decoded hypotheses immediately (not just the note); never generalise a failure from one syntactic form — vary attachment/quoting/position.
+
+### Hint 3 decode (2026-12-25, after purchase)
+- The intended "two read differently" on the order was `#` comments: the service's validator strips `#...` even when `#` is glued to a word (`estado-servicio todos#...`), while busybox ash does not treat mid-word `#` as a comment and executes the double-quoted `$( )` substitution. Our guesses (newline, attached `$()`) missed because we never questioned whether the validator's per-piece parsing included comment stripping.
+- Trusted-note bypass variant for hint 3: U+000B (`\u000b`) instead of U+0085; filter splits only on `\n`/U+2028/U+2029.
+- Remaining chain: write `carga` script + literal file named `$(sh carga)` + symlink `rotar-registros.sh` → `/srv/taller/registros/planificador.log` in `/srv/taller/tareas`, wait ~30 s, read `sello.txt` from `/srv/taller/tareas`; read outputs from agent-notification response field `salida`.
+- Lesson: for "splits like a shell" validators, enumerate *all* shell-like preprocessing (comments, quotes, escapes), not just separators or expansions; and make the captain ask "what does the validator ignore?" before testing more payloads.
+
+## Post-challenge retrospective — Operación Carbón r/33 "la-mesa-de-incidencias" (2026-12-25, team)
+
+Team: captain, specialist-1, specialist-2, scribe (standing sessions). All four agreed the top priority was the goal verification gate.
+
+- **False `goal_verified` via placeholder regex match (root cost ~4 h):** finding #116 passed `output_match` on "comprobacion_rapida"; `challengeGoalStatus` matched `goalPattern` regex `ehe\{[^}]+\}` against the literal placeholder `ehe{...}` inside a static-analysis artifact → broker set `goal_verified`, abandoned branches, and scribe wrote verified writeups 4 h before the real flag (one-shot meta latch, never revisable). Fix: `preflightBriefIssues` rejects goal patterns matching placeholder text; `artifactMatchesGoal` ignores placeholder-only matches; added operator rollback `redcell-human <run> unverify-goal <reason>` (audit event + reopen push).
+- **Validation feedback loop:** wrong-artifact validate calls returned only "must be one of the finding's evidence artifacts" (no hashes, no attempted artifact) → captain repeated it 12× on #1700. Fix: receipt now carries `attempted_artifact` + `allowed_evidence` in error + structured fields. Queued: repeat-inconclusive breaker.
+- **Hint decoding discipline:** hint 2's clue ("two read differently") was read as separator/expansion only; intended answer was `#` comment stripping (validator strips `#...` mid-word; busybox ash runs `$(...)`). Captain must post a per-clause hypothesis list before assigning tests; never generalise a failure from one syntactic form.
+- **Scribe re-sync on goal change:** `adminPromote` now pushes scribe/captain to re-check stale writeups; queued: `goal_stale` report flag.
+- **Rate-limit guidance surfaced once, not re-modeled per task.**
+- **omp migration:** all roles now launch `omp` (not old pi); launcher/runner/kill/docs updated; live run switched before completion.
+- Outcome: solved (`ehe{80ce2b6b9a88}`) via U+000B trusted note + `estado-servicio todos#"$(cmd)"` + scheduler symlink privesc; writeup/replay/report rewritten; run killed cleanly; 80 tests pass.

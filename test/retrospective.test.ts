@@ -142,3 +142,61 @@ test("finding epistemics require confidence rationale below high and render in r
   expect(cp.text).toContain("counterevidence=not yet tried other path");
   fs.rmSync(dir, { recursive: true });
 });
+
+test("preflight rejects goalPattern that matches placeholder text (ehe{...})", () => {
+  const cfg = mergeConfig(defaultConfig("2026-12-operacion-carbon"), {
+    challenge: "la-mesa-de-incidencias",
+    allowlist: [{ host: "retos.example", port: 443 }] as any,
+    taskDescription: "Challenge la-mesa-de-incidencias full description text with host retos.example and enough detail about the service desk and seal.",
+    goalPattern: "ehe\\{[^}]+\\}",
+    goalPatternMode: "regex",
+    goalSamples: [{ text: "ehe{80ce2b6b9a88}", expect: true }, { text: "no flag here", expect: false }],
+    mediaReviewed: true,
+    candidateCap: 5,
+    heartbeatMs: 30000,
+  });
+  const issues = preflightBriefIssues(cfg, { challenge: "la-mesa-de-incidencias" });
+  expect(issues.some((i) => /placeholder text/.test(i))).toBe(true);
+  const strict = mergeConfig(cfg, {
+    goalPattern: "ehe\\{[a-f0-9]{12}\\}",
+    goalSamples: [{ text: "ehe{80ce2b6b9a88}", expect: true }, { text: "ehe{...}", expect: false }],
+  });
+  expect(preflightBriefIssues(strict, { challenge: "la-mesa-de-incidencias" })).toEqual([]);
+});
+
+test("goal verification ignores placeholder ehe{...} matches; real flag latches and operator can unverify; bad artifact receipt lists allowed evidence", async () => {
+  const dir = fs.mkdtempSync("/tmp/rc-retro-");
+  const h = harness({ ctfDir: dir, event: "hh-test", challenge: "web-1", goalPattern: "ehe\\{[^}]+\\}", goalPatternMode: "regex" });
+  await h.assign("specialist-1", "web-1");
+  const r1 = await h.call("specialist-1", "exec", { command: "echo 'literal example ehe{...} in the page'" });
+  const f1 = await h.call("specialist-1", "post", { kind: "finding", body: { claim: "recon mentions placeholder ehe{...}", evidence: [r1.artifact] } });
+
+  // wrong artifact: receipt tells the caller which hashes are allowed
+  const wrong = "0".repeat(64);
+  const bad = await h.call("captain", "validate", { finding_id: f1.finding_id, validator: "output_match", params: { artifact: wrong, pattern: "ehe{...}" } });
+  expect(bad.result).toBe("inconclusive");
+  const badEv = h.store.events().map((e) => ({ ...e, b: JSON.parse(e.body) })).filter((e) => e.kind === "validation" && e.b.finding_id === f1.finding_id).at(-1)!;
+  expect(badEv.b.receipt.attempted_artifact).toBe(wrong);
+  expect(badEv.b.receipt.allowed_evidence).toContain(r1.artifact);
+
+  // placeholder match must NOT verify the goal
+  const pass1 = await h.call("captain", "validate", { finding_id: f1.finding_id, validator: "output_match", params: { artifact: r1.artifact, pattern: "ehe{...}" } });
+  expect(pass1.result).toBe("pass");
+  expect(h.store.getMeta("goal_verified:web-1")).toBeNull();
+  expect(h.store.events().map((e) => ({ ...e, b: JSON.parse(e.body) })).some((e) => e.kind === "state_change" && e.b.what === "goal_verified")).toBe(false);
+
+  // a real flag match latches goal_verified
+  const r2 = await h.call("specialist-1", "exec", { command: "echo 'SELLO ehe{80ce2b6b9a88}'" });
+  const f2 = await h.call("specialist-1", "post", { kind: "finding", body: { claim: "flag captured", evidence: [r2.artifact] } });
+  const pass2 = await h.call("captain", "validate", { finding_id: f2.finding_id, validator: "output_match", params: { artifact: r2.artifact, pattern: "ehe{80ce2b6b9a88}" } });
+  expect(pass2.result).toBe("pass");
+  expect(h.store.getMeta("goal_verified:web-1")).toBeTruthy();
+  expect(h.store.events().map((e) => ({ ...e, b: JSON.parse(e.body) })).some((e) => e.kind === "state_change" && e.b.what === "goal_verified" && e.b.detail === `finding:${f2.finding_id}`)).toBe(true);
+
+  // operator rollback clears the latch with an audit event and reopens the challenge
+  const un = h.broker.adminUnverifyGoal("placeholder false positive");
+  expect(un.goal_verified).toBe(false);
+  expect(h.store.getMeta("goal_verified:web-1")).toBeNull();
+  expect(h.store.events().map((e) => ({ ...e, b: JSON.parse(e.body) })).some((e) => e.kind === "state_change" && e.b.what === "goal_unverified")).toBe(true);
+  fs.rmSync(dir, { recursive: true });
+});

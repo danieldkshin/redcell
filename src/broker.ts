@@ -9,7 +9,7 @@ import { redact as redactSecrets } from "./artifacts";
 import { buildAppendices, computeChallengeTiming, lintWriteup } from "./report";
 import { challengeWriteups, lintSummary, saveSummary, writeReport } from "./stitch";
 import { MAX_WRITEUP_BYTES, WriteupError, slug, writeWriteup, writeReplay, saveAsset } from "./writeup";
-import type { Config } from "./config";
+import { isPlaceholderGoalText, type Config } from "./config";
 import { canonical, sha256 } from "./hash";
 import { checkBody, KINDS, NEEDS_LEASE, ROLE_KINDS, roleClass } from "./kinds";
 import type { Store } from "./store";
@@ -168,6 +168,22 @@ export class Broker {
     } catch { return false; }
   }
 
+  /** Goal-pattern match that rejects placeholder hits such as the literal `ehe{...}` in recon output. */
+  private artifactMatchesGoal(hash: string, pattern: string, mode: "substring" | "regex" = "substring"): boolean {
+    if (!pattern) return false;
+    let text: string;
+    try { text = new TextDecoder().decode(this.d.artifacts.getRaw(hash)); } catch { return false; }
+    if (mode !== "regex") return text.includes(pattern) && !isPlaceholderGoalText(pattern);
+    try {
+      const re = new RegExp(pattern, "g");
+      for (let m = re.exec(text); m; m = re.exec(text)) {
+        if (!isPlaceholderGoalText(m[0])) return true;
+        if (m.index === re.lastIndex) re.lastIndex++;
+      }
+    } catch { /* invalid regex */ }
+    return false;
+  }
+
   /** Challenge completion is a goal-level check, separate from sub-claim evidence validation. */
   private challengeGoalStatus(challenge: string): { verified: boolean; verifiedByValidator: boolean } {
     const rows = this.all<{ id: number; evidence: string }>("SELECT id, evidence FROM findings WHERE challenge=? AND state='verified'", challenge);
@@ -189,7 +205,7 @@ export class Broker {
       const matched = passes.some((e) => {
         const receiptHash = String(e.b.receipt?.artifact_sha256 ?? "");
         const paramsHash = String(e.b.receipt?.params?.artifact ?? "");
-        return (!!receiptHash && this.artifactMatches(receiptHash, pattern, mode)) || (!!paramsHash && this.artifactMatches(paramsHash, pattern, mode));
+        return (!!receiptHash && this.artifactMatchesGoal(receiptHash, pattern, mode)) || (!!paramsHash && this.artifactMatchesGoal(paramsHash, pattern, mode));
       });
       if (matched) validator = true;
     }
@@ -763,7 +779,14 @@ export class Broker {
     }
     const evidence = JSON.parse(f.evidence) as string[];
     if (typeof params.artifact !== "string" || !evidence.includes(params.artifact)) {
-      return this.recordValidation(f, name, "inconclusive", { validator: name, error: "validator artifact must be one of the finding's evidence artifacts" });
+      const attempted = typeof params.artifact === "string" ? params.artifact : null;
+      const allowed = evidence.join(", ");
+      return this.recordValidation(f, name, "inconclusive", {
+        validator: name,
+        error: `validator artifact must be one of the finding's evidence artifacts (passed ${attempted ?? "none"}; allowed: ${allowed})`,
+        attempted_artifact: attempted,
+        allowed_evidence: evidence,
+      });
     }
     if (name === "submission_result") params.accept = this.d.config.submissionAccept; // event-level literal, never role-chosen
     const r = await runValidator(name, params, { artifacts: this.d.artifacts, timeoutMs: this.d.config.validatorTimeoutMs });
@@ -801,15 +824,31 @@ export class Broker {
   adminPromote(findingId: number, reason: string): any {
     const f = this.q<any>("SELECT * FROM findings WHERE id=?", findingId);
     if (!f || f.state !== "unverified") throw new BrokerError("bad_state", "finding missing or not unverified");
-    return this.d.store.tx(() => {
+    const out = this.d.store.tx(() => {
       const seq = this.emit({ role: "human", model: "human" }, f.challenge, "validation", { finding_id: f.id, validator: "human", result: "pass", receipt: { reason } } as any);
       this.run("UPDATE findings SET state='verified' WHERE id=?", f.id);
       if (!this.d.store.getMeta(`goal_verified:${f.challenge}`)) {
         this.d.store.setMeta(`goal_verified:${f.challenge}`, String(seq));
         this.emit(BROKER, f.challenge, "state_change", { what: "goal_verified", detail: `human-finding:${f.id}` });
       }
-      return { seq, finding_state: "verified" };
+      return { seq, finding_state: "verified" as const };
     });
+    this.push(["scribe", "captain"], "goal", `Human promoted finding #${f.id} on "${f.challenge}". If an existing writeup/report predates this validation, re-read history and rewrite it.`, out.seq);
+    return out;
+  }
+
+  /** Operator rollback for an incorrect goal_verified latch (e.g. a placeholder match). Auditable. */
+  adminUnverifyGoal(reason: string): any {
+    const challenge = this.d.config.challenge?.trim();
+    if (!challenge) throw new BrokerError("bad_args", "config.challenge is not set");
+    const key = `goal_verified:${challenge}`;
+    const prev = this.d.store.getMeta(key);
+    const seq = this.d.store.tx(() => {
+      this.d.store.deleteMeta(key);
+      return this.emit({ role: "human", model: "human" }, challenge, "state_change", { what: "goal_unverified", detail: `operator rollback: ${String(reason || "operator")} (previous_seq=${prev ?? "none"})` } as any);
+    });
+    this.push(["captain", "scribe", "specialist-1", "specialist-2"], "goal", `Operator cleared goal_verified for "${challenge}" (${String(reason || "operator rollback")}). The challenge is OPEN again: continue target work; do not rely on earlier writes that claimed it was solved.`, seq);
+    return { seq, goal_verified: false, previous_seq: prev };
   }
 
   // ---------- time-driven duties ----------

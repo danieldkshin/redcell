@@ -100,6 +100,35 @@ export function defaultConfig(event: string): Config {
   };
 }
 
+const PLACEHOLDER_GOAL_TEXTS = ["ehe{...}", "ehe{…}", "ehe{flag}", "ehe{FLAG}", "flag{...}", "flag{…}", "FLAG{...}", "CTF{...}", "ctf{...}", "<flag>", "<FLAG>"];
+
+/** True when a matched win string is an obvious placeholder (e.g. `ehe{...}`) rather than a real token. */
+export function isPlaceholderGoalText(matched: string): boolean {
+  const m = String(matched ?? "").trim();
+  if (!m) return false;
+  if (/^<[^>]+>$/.test(m)) return true;
+  const inner = m.match(/\{([^{}]*)\}/)?.[1];
+  if (inner !== undefined) {
+    const body = inner.trim();
+    if (!body) return true;
+    if (/^[.…*xX\-_\s]+$/.test(body)) return true;
+    if (/^(flag|placeholder|example|redacted)$/i.test(body)) return true;
+  }
+  return PLACEHOLDER_GOAL_TEXTS.includes(m);
+}
+
+/** Returns an issue string when the configured goalPattern matches obvious placeholder text. */
+export function goalPatternPlaceholderIssue(goalPattern: string, mode: "substring" | "regex" = "substring"): string | null {
+  const p = String(goalPattern ?? "").trim();
+  if (!p) return null;
+  for (const t of PLACEHOLDER_GOAL_TEXTS) {
+    let matched = false;
+    try { matched = mode === "regex" ? new RegExp(p).test(t) : t.includes(p); } catch { return "goalPattern is not a valid regular expression"; }
+    if (matched) return `goalPattern matches placeholder text "${t}": use the concrete win response/flag format (e.g. ehe\\{[a-f0-9]{12}\\}) and add a placeholder as a negative goalSample`;
+  }
+  return null;
+}
+
 export interface BriefPreflightOptions { challenge?: string }
 /** Operator preflight gate for live runs: all required context must be in the brief before launch. */
 export function preflightBriefIssues(cfg: Config, opts: BriefPreflightOptions = {}): string[] {
@@ -118,6 +147,8 @@ export function preflightBriefIssues(cfg: Config, opts: BriefPreflightOptions = 
   if (!cfg.goalPattern?.trim()) issues.push("goalPattern is missing: set the expected challenge win response/flag substring (or regex), e.g. \"action\":\"vend\"");
   if (cfg.goalPatternMode !== undefined && cfg.goalPatternMode !== "substring" && cfg.goalPatternMode !== "regex") issues.push("goalPatternMode must be substring or regex");
   if (cfg.goalPattern?.trim()) {
+    const phIssue = goalPatternPlaceholderIssue(cfg.goalPattern, cfg.goalPatternMode ?? "substring");
+    if (phIssue) issues.push(phIssue);
     const samples = Array.isArray(cfg.goalSamples) ? cfg.goalSamples : [];
     if (!samples.some((x) => x.expect) || !samples.some((x) => !x.expect)) {
       issues.push("goalSamples must include at least one positive (expect:true) and one negative (expect:false) completion response sample");

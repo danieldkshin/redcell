@@ -53,6 +53,9 @@ export class Store {
   setMeta(key: string, value: string): void {
     this.db.query("INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(key, value);
   }
+  deleteMeta(key: string): void {
+    this.db.query("DELETE FROM meta WHERE key=?").run(key);
+  }
 
   /** Append one event. Must run inside a transaction when combined with state updates. */
   append(e: NewEvent): number {
